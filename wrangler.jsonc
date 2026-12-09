@@ -15,11 +15,16 @@
     {
       "binding": "DB",
       "database_name": "gori",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "52e868c3-284a-4e6c-8954-046e509d98de",
       "migrations_dir": "packages/storage/migrations"
     }
   ],
   // The background job, every minute: webhook deliveries, approval expiry, and once a day (from 03:17 UTC) stale-row cleanup and
   // retention, which deletes nothing unless GORI_RETENTION_DAYS is set.
-  "triggers": { "crons": ["* * * * *"] }
+  "triggers": { "crons": ["* * * * *"] },
+  // Non-secret settings. Keys (GORI_API_KEY, GORI_ADMIN_KEY, GORI_ENCRYPTION_KEYS, RESEND_API_KEY) are Wrangler secrets.
+  "vars": {
+    "GORI_EMAIL_PROVIDER": "resend",
+    "GORI_EMAIL_FROM": "Gori <onboarding@resend.dev>"
+  }
 }
