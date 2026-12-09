@@ -24,6 +24,7 @@
   "triggers": { "crons": ["* * * * *"] },
   // Non-secret settings. Keys (GORI_API_KEY, GORI_ADMIN_KEY, GORI_ENCRYPTION_KEYS, RESEND_API_KEY) are Wrangler secrets.
   "vars": {
+    "GORI_PUBLIC_URL": "https://gori.jmn8718.workers.dev",
     "GORI_EMAIL_PROVIDER": "resend",
     "GORI_EMAIL_FROM": "Gori <onboarding@resend.dev>"
   }
