@@ -21,7 +21,8 @@
   ],
   // The background job, every minute: webhook deliveries, approval expiry, and once a day (from 03:17 UTC) stale-row cleanup and
   // retention, which deletes nothing unless GORI_RETENTION_DAYS is set.
-  "triggers": { "crons": ["* * * * *"] },
+  // Off in this fork: the account is at the Workers Free cron limit. Restore ["* * * * *"] to turn it back on.
+  "triggers": { "crons": [] },
   // Non-secret settings. Keys (GORI_API_KEY, GORI_ADMIN_KEY, GORI_ENCRYPTION_KEYS, RESEND_API_KEY) are Wrangler secrets.
   "vars": {
     "GORI_PUBLIC_URL": "https://gori.jmn8718.workers.dev",
