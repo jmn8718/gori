@@ -1,6 +1,6 @@
 {
   "name": "@gorihq/dashboard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Gori's operator and member dashboards: plain static files, no build step.",
   "keywords": [
     "gori",

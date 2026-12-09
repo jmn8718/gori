@@ -30,7 +30,7 @@ function setup({ hook = null, deliveries = [], mode, language } = {}) {
     },
     'DELETE workspaces/w1/webhook': () => { state.calls.push(['DELETE']); state.hook = null; return new Response(null, { status: 204 }); },
   };
-  return { state, ...boot({ mode, language, routes, session: mode ? {} : { 'gori-admin-key': ADMIN_KEY }, hash: '#/workspaces/w1?tab=keys' }) };
+  return { state, ...boot({ mode, language, routes, session: mode ? {} : { 'gori-admin-key': ADMIN_KEY }, hash: '#/workspaces/w1?tab=webhook' }) };
 }
 
 test('without a webhook the card offers the form; saving shows the secret once and it vanishes on confirm', async () => {

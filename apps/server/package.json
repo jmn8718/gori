@@ -1,6 +1,6 @@
 {
   "name": "@gorihq/server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -17,8 +17,8 @@
     "check": "node --check src/index.js && node --check src/start.js && node --check src/admin.js && node --check src/admin-cli.js && node --check src/handler.js && node --check src/static.js && node --check src/background.js"
   },
   "dependencies": {
-    "@gorihq/core": "^1.0.0",
-    "@gorihq/integrations": "^1.0.0",
+    "@gorihq/core": "^1.1.0",
+    "@gorihq/integrations": "^1.1.0",
     "@gorihq/storage": "^1.0.0",
     "pg": "8.23.1"
   }

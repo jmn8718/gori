@@ -63,6 +63,7 @@ export default {
   'tab.overview': 'Overview',
   'tab.integrations': 'Integrations',
   'tab.keys': 'API keys',
+  'tab.webhook': 'Webhook',
   'keys.caption': 'API keys',
   'keys.col.name': 'Name',
   'keys.col.created': 'Created',

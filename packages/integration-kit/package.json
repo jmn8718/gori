@@ -1,6 +1,6 @@
 {
   "name": "@gorihq/integration-kit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The kit for writing a Gori integration: contract checks, a fake fetch and a Web-APIs-only check for tests.",
   "keywords": [
     "gori",
@@ -34,10 +34,10 @@
     "check": "node --check src/index.js && node --check src/test.js"
   },
   "peerDependencies": {
-    "@gorihq/core": "^1.0.0"
+    "@gorihq/core": "^1.1.0"
   },
   "devDependencies": {
-    "@gorihq/core": "^1.0.0"
+    "@gorihq/core": "^1.1.0"
   },
   "publishConfig": {
     "access": "public",

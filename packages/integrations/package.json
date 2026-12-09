@@ -1,6 +1,6 @@
 {
   "name": "@gorihq/integrations",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Gori's built-in integrations: Kakao Search, OpenDART, Gmail, YouTube, Instagram, Kakao and Naver.",
   "keywords": [
     "gori",
@@ -37,10 +37,10 @@
     "check": "node --check src/index.js && node --check src/schema.js && node --check src/google.js && for dir in kakao_search dart gmail youtube instagram kakao naver; do node --check src/$dir/index.js || exit 1; done && for dir in dart gmail youtube instagram kakao naver; do node --check src/$dir/api.js || exit 1; done"
   },
   "peerDependencies": {
-    "@gorihq/core": "^1.0.0"
+    "@gorihq/core": "^1.1.0"
   },
   "devDependencies": {
-    "@gorihq/core": "^1.0.0"
+    "@gorihq/core": "^1.1.0"
   },
   "publishConfig": {
     "access": "public",

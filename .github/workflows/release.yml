@@ -3,9 +3,10 @@ name: Release
 # On every push to main:
 # - release-please opens (or updates) the release pull request from Conventional Commits; merging it bumps the versions in the
 #   package.json files and tags each released package.
-# - npm publishes each published package whose package.json version is not on npm yet, in dependency order. The first push
-#   publishes every package at 1.0.0; later pushes publish what a merged release pull request bumped.
-# - docker pushes ghcr.io/<owner>/gori:<server version> and :latest when that version is not in ghcr yet.
+# - npm and docker run only when release-please created a release, that is on the merge of a release pull request.
+# - npm publishes each published package whose package.json version is not on npm yet, in dependency order.
+# - docker pushes ghcr.io/<owner>/gori:<server version> and :latest when apps/server was released and that version is not in
+#   ghcr yet.
 # Every job runs only in NYT87/gori unless a fork opts in with the GORI_RELEASE variable (and its own registry credentials).
 
 on:
@@ -25,14 +26,19 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      released: ${{ steps.release.outputs.releases_created }}
+      server: ${{ steps.release.outputs['apps/server--release_created'] }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - id: release
+        uses: googleapis/release-please-action@v4
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
   npm:
-    if: github.repository == 'NYT87/gori' || vars.GORI_RELEASE == 'true'
+    needs: release-please
+    if: needs.release-please.outputs.released == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -65,7 +71,8 @@ jobs:
           done
 
   docker:
-    if: github.repository == 'NYT87/gori' || vars.GORI_RELEASE == 'true'
+    needs: release-please
+    if: needs.release-please.outputs.server == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

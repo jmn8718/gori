@@ -10,7 +10,7 @@ code, .mono { font-family: var(--font-mono, ui-monospace, monospace); }
 [tabindex="-1"]:focus { outline: none; }
 /* Room between a label and its input everywhere, and between the fields of a dialog form. */
 .ds-field { gap: var(--space-2); }
-.ds-modal__body .ds-field + .ds-field { margin-top: var(--space-4); }
+.ds-modal__body .ds-field + .ds-field, .webhook .ds-field + .ds-field { margin-top: var(--space-4); }
 /* The custom MCP form's API key block and its Advanced settings follow the field above with the same spacing. */
 .ds-modal__body [data-auth], .mcp-advanced { margin-top: var(--space-4); }
 .mcp-advanced > summary { cursor: pointer; }

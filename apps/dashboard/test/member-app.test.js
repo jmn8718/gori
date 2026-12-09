@@ -108,7 +108,7 @@ test('a workspace lists its sections in the sidebar instead of tabs', async () =
   await app.start();
   await waitFor(() => document.querySelector('.ds-nav__link[aria-current=page]'), 'sidebar sections');
   assert.deepEqual([...document.querySelectorAll('.ds-nav .ds-nav__link')].map(link => link.getAttribute('href')),
-    ['overview', 'integrations', 'keys', 'members', 'activity', 'approvals', 'agents'].map(tab => `#/workspaces/w1?tab=${tab}`));
+    ['overview', 'integrations', 'keys', 'webhook', 'members', 'activity', 'approvals', 'agents'].map(tab => `#/workspaces/w1?tab=${tab}`));
   assert.equal(document.querySelector('.ds-nav__link[aria-current=page]').dataset.tab, 'keys');
   assert.equal(document.querySelector('.workspace-tabs'), null);
   assert.doesNotMatch(document.querySelector('.ds-app__sidebar nav').textContent, /Workspaces/);
@@ -327,7 +327,7 @@ test('the member overview shows quota and rate limits with no edit actions', asy
   assert.equal(document.querySelector('[data-section=subscription]'), null);
   assert.ok(document.querySelector('[data-section=rate]'));
   assert.equal(document.querySelector('[data-action=set-quota]'), null);
-  assert.deepEqual([...document.querySelectorAll('[data-tab]')].map(tab => tab.dataset.tab), ['overview', 'integrations', 'keys', 'members', 'activity', 'approvals', 'agents']);
+  assert.deepEqual([...document.querySelectorAll('[data-tab]')].map(tab => tab.dataset.tab), ['overview', 'integrations', 'keys', 'webhook', 'members', 'activity', 'approvals', 'agents']);
   noAdminCalls(calls);
 });
 

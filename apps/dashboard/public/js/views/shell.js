@@ -10,7 +10,7 @@ const NAV = [
   { route: 'audit', hash: '#/audit', icon: 'rotate-ccw-clock', key: 'nav.audit' },
 ];
 // Members get the sections of the workspace in view instead of tabs; the account menu switches workspace.
-const TAB_ICONS = { overview: 'layout-dashboard', integrations: 'plug', keys: 'key-round', members: 'user', activity: 'activity', approvals: 'shield-check', agents: 'terminal' };
+const TAB_ICONS = { overview: 'layout-dashboard', integrations: 'plug', keys: 'key-round', webhook: 'send', members: 'user', activity: 'activity', approvals: 'shield-check', agents: 'terminal' };
 
 function memberNav(ctx, route) {
   const id = currentWorkspaceId(ctx, route);

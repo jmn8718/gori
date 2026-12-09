@@ -77,10 +77,8 @@ export async function renderWorkspaceIntegrations(ctx, workspace, route = { name
   };
   apply();
 
-  // The page title already names this section for members; the operator's workspace page has a heading per tab.
-  const member = ctx.mode === 'member';
-  return h('section', { 'data-section': 'integrations', ...(member ? { 'aria-label': t('integrations.workspace.title') } : { 'aria-labelledby': 'integrations-title' }) },
-    member ? null : h('h2', { id: 'integrations-title' }, t('integrations.workspace.title')),
+  // No visible heading: the page title (members) or the selected tab (operator) already names this section.
+  return h('section', { 'data-section': 'integrations', 'aria-label': t('integrations.workspace.title') },
     h('div', { class: 'integrations-bar' },
       h('div', { class: 'integrations-filter', role: 'group', 'aria-label': t('integrations.filter.label') }, buttons),
       mcp ? h('a', { class: 'ds-btn ds-btn--primary ds-btn--sm', href: buildHash('workspace-integration', { id: workspace.id, provider: 'mcp' }), 'data-action': 'custom-mcp' }, icon('server'), t('provider.mcp')) : null),

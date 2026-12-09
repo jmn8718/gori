@@ -38,8 +38,8 @@ export async function renderWorkspace(ctx, route) {
       await renderActivityOverview(ctx, activitySource(ctx, workspace)),
       renderQuota(ctx, workspace), renderRateLimits(ctx, workspace)),
     integrations: () => renderWorkspaceIntegrations(ctx, workspace, route),
-    // The webhook (#37) sits with the API keys: both are how an app talks to Gori.
-    keys: async () => h('div', { class: 'card-stack' }, await renderKeys(ctx, workspace), await renderWebhook(ctx, workspace)),
+    keys: () => renderKeys(ctx, workspace),
+    webhook: () => renderWebhook(ctx, workspace),
     members: () => renderMembers(ctx, workspace),
     activity: () => renderActivity(ctx, route, workspace),
     // Member mode only: admin tabs stay as they are.

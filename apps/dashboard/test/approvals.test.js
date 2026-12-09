@@ -27,7 +27,7 @@ test('the sidebar lists Approvals between Activity and Connect agents', async ()
   const { app, document } = setup();
   await app.start();
   await waitFor(() => document.querySelector('.ds-nav__link[data-tab=approvals]'), 'approvals link');
-  assert.deepEqual([...document.querySelectorAll('.ds-nav .ds-nav__link')].map(link => link.dataset.tab), ['overview', 'integrations', 'keys', 'members', 'activity', 'approvals', 'agents']);
+  assert.deepEqual([...document.querySelectorAll('.ds-nav .ds-nav__link')].map(link => link.dataset.tab), ['overview', 'integrations', 'keys', 'webhook', 'members', 'activity', 'approvals', 'agents']);
 });
 
 test('lists pending approvals with the tool, the account and the time left', async () => {

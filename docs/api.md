@@ -179,7 +179,7 @@ The URL must use `https` and name a public host: IP addresses and local names (`
 
 ## Webhooks
 
-A workspace can have one webhook: an `https` URL that Gori sends signed events to, so an app learns that a connection became usable or expired, or that an approval was decided, without polling. Its admins and members set it on the dashboard (the **Webhook** card on the API keys page) or through the [admin](#admin-api) and [member](#member-dashboard-api) APIs; there is no workspace-key route for it.
+A workspace can have one webhook: an `https` URL that Gori sends signed events to, so an app learns that a connection became usable or expired, or that an approval was decided, without polling. Its admins and members set it on the dashboard (the **Webhook** tab) or through the [admin](#admin-api) and [member](#member-dashboard-api) APIs; there is no workspace-key route for it.
 
 ### Events
 

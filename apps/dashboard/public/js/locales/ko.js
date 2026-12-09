@@ -63,6 +63,7 @@ export default {
   'tab.overview': '개요',
   'tab.integrations': '연동',
   'tab.keys': 'API 키',
+  'tab.webhook': '웹훅',
   'keys.caption': 'API 키',
   'keys.col.name': '이름',
   'keys.col.created': '생성',
