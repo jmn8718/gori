@@ -12,77 +12,137 @@ const SIGN_IN_WINDOW = 15 * 60 * 1000;
 const SIGN_IN_LIMIT = 5;
 const SIGN_IN_DAILY_LIMIT = 20;
 
-const json = (data, status, headers) => Response.json(data, { status, headers: { 'cache-control': 'no-store', ...headers } });
+const json = (data, status, headers) =>
+  Response.json(data, {
+    status,
+    headers: { 'cache-control': 'no-store', ...headers },
+  });
 
 // Sends a code only to a member of some workspace, an email with an open invite, or one a plugin lets in (plugins.js `signIn`), at
 // most 5 requests per 15 minutes and 20 per (UTC) day. Unknown emails are checked first and write nothing.
 async function sendSignInCode({ env, store, mailer, log }, email, lang) {
   const user = await store.findUser(email);
   const member = user && (await store.listUserWorkspaces(user.id)).length > 0;
-  if (!member && !await store.hasOpenInvite(email) && !await letsSignIn(email, store)) return;
-  const quarter = new Date(Math.floor(Date.now() / SIGN_IN_WINDOW) * SIGN_IN_WINDOW).toISOString();
+  if (
+    !member &&
+    !(await store.hasOpenInvite(email)) &&
+    !(await letsSignIn(email, store))
+  )
+    return;
+  const quarter = new Date(
+    Math.floor(Date.now() / SIGN_IN_WINDOW) * SIGN_IN_WINDOW,
+  ).toISOString();
   const recent = await store.noteSignInRequest(email, quarter);
-  const today = await store.noteSignInRequest(email, new Date().toISOString().slice(0, 10));
+  const today = await store.noteSignInRequest(
+    email,
+    new Date().toISOString().slice(0, 10),
+  );
   if (recent > SIGN_IN_LIMIT || today > SIGN_IN_DAILY_LIMIT) return;
   const { code } = await store.createSignInCode(email);
-  if (mailer.enabled) await mailer.send({ to: email, ...signInCodeMessage({ code, lang }) });
+  if (mailer.enabled)
+    await mailer.send({ to: email, ...signInCodeMessage({ code, lang }) });
   else if (isDevelopment(env)) log(`sign_in_code email=${email} code=${code}`);
 }
 
 export function requestSignIn(context) {
   const email = parseEmail(context.body?.email);
   // All work after validation runs after the response, so its timing says nothing about whether the email is known.
-  context.waitUntil(sendSignInCode(context, email, context.body?.lang)
-    .catch(error => context.log(`sign_in_failed error=${error?.name ?? 'Error'}`)));
+  context.waitUntil(
+    sendSignInCode(context, email, context.body?.lang).catch((error) =>
+      context.log(`sign_in_failed error=${error?.name ?? 'Error'}`),
+    ),
+  );
   return json({ sent: true }, 202);
 }
 
 export async function verifySignIn({ env, store, body }) {
   const email = parseEmail(body?.email);
-  if (!await store.verifySignInCode(email, body?.code)) throw new AdminError('invalid_code');
+  if (!(await store.verifySignInCode(email, body?.code)))
+    throw new AdminError('invalid_code');
   const { user, token } = await store.signIn(email);
-  return json({ user, ...await memberAccount(user, store) }, 200, { 'set-cookie': sessionCookie(token, env) });
+  return json({ user, ...(await memberAccount(user, store)) }, 200, {
+    'set-cookie': sessionCookie(token, env),
+  });
 }
 
 export async function signOut({ env, store, request }) {
   await store.deleteSession(sessionToken(request, env));
-  return new Response(null, { status: 204, headers: { 'cache-control': 'no-store', 'set-cookie': sessionCookie('', env, { clear: true }) } });
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'cache-control': 'no-store',
+      'set-cookie': sessionCookie('', env, { clear: true }),
+    },
+  });
 }
 
 // A plugin may add fields and workspaces (plugins.js `me`).
 export async function me({ store, principal }) {
-  const user = { id: principal.userId, email: principal.email, name: principal.name };
-  return { user, ...await memberAccount(user, store) };
+  const user = {
+    id: principal.userId,
+    email: principal.email,
+    name: principal.name,
+  };
+  return { user, ...(await memberAccount(user, store)) };
 }
 
 // Sets (or, with null or '', clears) the signed-in user's display name. Audited as the user.
 export async function updateMe({ createAudit, principal, body }) {
-  return createAudit(principal.actor).setUserName(principal.userId, parseUserName(body?.name));
+  return createAudit(principal.actor).setUserName(
+    principal.userId,
+    parseUserName(body?.name),
+  );
 }
 
 // An open invite for the signed-in email. Expired, revoked, used and unknown tokens look the same.
 async function openInvite(store, principal, token) {
   const invite = await store.findInvite(token);
   if (!invite) throw new AdminError('invite_not_found');
-  if (invite.email !== principal.email) throw new AdminError('invite_email_mismatch');
+  if (invite.email !== principal.email)
+    throw new AdminError('invite_email_mismatch');
   return invite;
 }
 
 export async function readInvite({ store, principal, params }) {
   const invite = await openInvite(store, principal, params.token);
-  return { workspace: { id: invite.workspace_id, name: invite.workspace_name }, email: invite.email };
+  return {
+    workspace: { id: invite.workspace_id, name: invite.workspace_name },
+    email: invite.email,
+  };
 }
 
 export async function acceptInvite({ store, createAudit, principal, params }) {
   const invite = await openInvite(store, principal, params.token);
   // Audited as the user; the token never reaches the audit event.
   const audited = createAudit(principal.actor);
-  await addingMember({ workspaceId: invite.workspace_id, email: principal.email, name: principal.name, actor: principal.actor }, store);
-  if (!await audited.acceptInvite(params.token, principal.userId)) throw new AdminError('invite_not_found');
-  return { workspace: { id: invite.workspace_id, name: invite.workspace_name } };
+  await addingMember(
+    {
+      workspaceId: invite.workspace_id,
+      email: principal.email,
+      name: principal.name,
+      actor: principal.actor,
+    },
+    store,
+  );
+  if (!(await audited.acceptInvite(params.token, principal.userId)))
+    throw new AdminError('invite_not_found');
+  return {
+    workspace: { id: invite.workspace_id, name: invite.workspace_name },
+  };
 }
 
 // Creates the invite, then emails its link after the response; in development with no email provider the link is logged instead.
-export async function sendInvite({ principal, params, body, service, ...context }) {
-  return deliverInvite({ ...context, invite: await service.createInvite(principal, params.id, body), workspaceId: params.id, lang: body?.lang });
+export async function sendInvite({
+  principal,
+  params,
+  body,
+  service,
+  ...context
+}) {
+  return deliverInvite({
+    ...context,
+    invite: await service.createInvite(principal, params.id, body),
+    workspaceId: params.id,
+    lang: body?.lang,
+  });
 }

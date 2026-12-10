@@ -11,15 +11,28 @@ const root = fileURLToPath(new URL('../migrations/', import.meta.url));
 // the order given, each with the same layout. Names are tracked alone, so they must be unique across folders.
 export function loadMigrations(dialect, folders = []) {
   const seen = new Set();
-  return [root, ...folders].flatMap(folder => {
+  return [root, ...folders].flatMap((folder) => {
     const dir = folder instanceof URL ? fileURLToPath(folder) : resolve(folder);
-    return readdirSync(dir).filter(name => name.endsWith('.sql')).sort().map(name => {
-      if (seen.has(name)) throw new Error(`Duplicate migration name: ${name}`);
-      seen.add(name);
-      const dialectFile = dialect && join(dir, dialect, name);
-      const sql = readFileSync(dialectFile && existsSync(dialectFile) ? dialectFile : join(dir, name), 'utf8');
-      return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
-    });
+    return readdirSync(dir)
+      .filter((name) => name.endsWith('.sql'))
+      .sort()
+      .map((name) => {
+        if (seen.has(name))
+          throw new Error(`Duplicate migration name: ${name}`);
+        seen.add(name);
+        const dialectFile = dialect && join(dir, dialect, name);
+        const sql = readFileSync(
+          dialectFile && existsSync(dialectFile)
+            ? dialectFile
+            : join(dir, name),
+          'utf8',
+        );
+        return {
+          name,
+          sql,
+          checksum: createHash('sha256').update(sql).digest('hex'),
+        };
+      });
   });
 }
 

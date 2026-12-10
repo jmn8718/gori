@@ -3,7 +3,8 @@
 // same shape with the person's id as `actor`, and nothing else changes.
 // Web Crypto only, so the Worker can import it.
 const encoder = new TextEncoder();
-const digest = async value => new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
+const digest = async (value) =>
+  new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
 
 // Compares two equal-length digests without stopping at the first difference.
 function sameDigest(a, b) {
@@ -16,7 +17,9 @@ function sameDigest(a, b) {
 export async function resolveAdminPrincipal(request, env) {
   const key = env.GORI_ADMIN_KEY;
   if (!key) return null;
-  const match = /^Bearer (\S+)$/.exec(request.headers.get('authorization') ?? '');
+  const match = /^Bearer (\S+)$/.exec(
+    request.headers.get('authorization') ?? '',
+  );
   if (!match) return null;
   const [given, expected] = await Promise.all([digest(match[1]), digest(key)]);
   if (!sameDigest(given, expected)) return null;
@@ -27,8 +30,18 @@ export async function resolveAdminPrincipal(request, env) {
 export function checkAdminConfig(env) {
   const key = env.GORI_ADMIN_KEY;
   if (!key) return;
-  if (/\s/.test(key)) throw new Error('GORI_ADMIN_KEY must not contain whitespace (it could never match a bearer token)');
-  if (key.length < 32) throw new Error('GORI_ADMIN_KEY must be at least 32 characters (generate one with: openssl rand -hex 32)');
-  if (env.GORI_API_KEY && key === env.GORI_API_KEY) throw new Error('GORI_ADMIN_KEY must differ from GORI_API_KEY');
-  if (/^gori_[a-f0-9]{64}$/.test(key)) throw new Error('GORI_ADMIN_KEY must not look like a workspace API key (gori_ followed by 64 hex characters)');
+  if (/\s/.test(key))
+    throw new Error(
+      'GORI_ADMIN_KEY must not contain whitespace (it could never match a bearer token)',
+    );
+  if (key.length < 32)
+    throw new Error(
+      'GORI_ADMIN_KEY must be at least 32 characters (generate one with: openssl rand -hex 32)',
+    );
+  if (env.GORI_API_KEY && key === env.GORI_API_KEY)
+    throw new Error('GORI_ADMIN_KEY must differ from GORI_API_KEY');
+  if (/^gori_[a-f0-9]{64}$/.test(key))
+    throw new Error(
+      'GORI_ADMIN_KEY must not look like a workspace API key (gori_ followed by 64 hex characters)',
+    );
 }

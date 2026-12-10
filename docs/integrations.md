@@ -40,8 +40,8 @@ a major version of `@gorihq/core`.
 - `@gorihq/integration-kit/test` adds `fakeFetch(handler)`, a `fetch` that records each request in `fetch.calls`, and
   `checkWebOnly(url)`, which fails when the module or a module it imports by a relative path imports a Node built-in.
 
-Its [README](../packages/integration-kit/README.md) has a complete minimal integration, its test, and how to list it. A starter
-template repository will follow.
+Its [README](../packages/integration-kit/README.md) has a complete minimal integration, its test, and how to list it. To start a new
+integration, use the [starter template repository](https://github.com/NYT87/gori-integration-template): one read tool, its tests and CI.
 
 ## Listing it
 

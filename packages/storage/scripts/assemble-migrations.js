@@ -13,13 +13,18 @@ if (!output) {
 // D1 is SQLite, so it takes the shared top-level files, not a dialect override.
 const migrations = loadMigrations(undefined, folders);
 // Wrangler applies files in name order, so extension names must sort after core's (for example `cloud_0001_initial.sql`).
-const names = migrations.map(migration => migration.name);
-const unordered = names.find((name, index) => index > 0 && name < names[index - 1]);
+const names = migrations.map((migration) => migration.name);
+const unordered = names.find(
+  (name, index) => index > 0 && name < names[index - 1],
+);
 if (unordered) {
-  console.error(`Migration ${unordered} sorts before an earlier folder's migration; rename it to sort after them`);
+  console.error(
+    `Migration ${unordered} sorts before an earlier folder's migration; rename it to sort after them`,
+  );
   process.exit(1);
 }
 mkdirSync(output, { recursive: true });
-for (const name of readdirSync(output)) if (name.endsWith('.sql')) rmSync(join(output, name));
+for (const name of readdirSync(output))
+  if (name.endsWith('.sql')) rmSync(join(output, name));
 for (const { name, sql } of migrations) writeFileSync(join(output, name), sql);
 console.log(`Wrote ${migrations.length} migrations to ${output}`);

@@ -17,7 +17,11 @@
     "check": "npm run check --workspaces --if-present",
     "admin": "node --env-file-if-exists=.env apps/server/src/admin.js",
     "vendor:dashboard": "npm run vendor -w @gorihq/dashboard",
-    "deploy": "npx wrangler d1 migrations apply DB --remote && npx wrangler deploy"
+    "deploy": "npx wrangler d1 migrations apply DB --remote && npx wrangler deploy",
+    "lint": "eslint .",
+    "format": "prettier --write \"**/*.{js,mjs}\"",
+    "format:check": "prettier --check \"**/*.{js,mjs}\"",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "license": "Apache-2.0",
   "cloudflare": {
@@ -32,5 +36,12 @@
         "description": "Encrypts stored credentials: `id:base64key` with a 32-byte key, for example the output of `echo \"k1:$(openssl rand -base64 32)\"`. Keep a copy; losing it loses every saved credential."
       }
     }
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2"
   }
 }

@@ -102,4 +102,4 @@ startup and refuses to start on the first problem, including an integration writ
 
 Installing an integration means trusting its author: its code runs inside Gori and sees the tokens, inputs and results of the
 calls it handles. Read [writing an integration](https://github.com/NYT87/gori/blob/main/docs/integrations.md) for the rules and
-the trust model. A starter template repository will follow.
+the trust model. To start a new integration, use the [starter template repository](https://github.com/NYT87/gori-integration-template): one read tool, its tests and CI.

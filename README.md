@@ -38,7 +38,7 @@ The planned platform has three complementary capabilities, delivered together as
 | Module | Purpose | Status |
 | --- | --- | --- |
 | **Gori Core** | Discover tools, validate inputs, authorize execution, and call provider APIs. | Initial runtime implemented in `packages/core`. |
-| **Gori Vault** | Manage encrypted credentials and OAuth connections, including refresh and revocation. | Per-workspace provider keys (several labelled keys per provider, picked per call with `connection`) and OAuth connections (several accounts per workspace, Google with Gmail and YouTube tools (YouTube writes cost 50 quota units each; use the workspace's own Google app), Instagram Business and Creator accounts with Instagram read, publishing and comment tools, and Kakao and Naver Login accounts with profile, KakaoTalk calendar, messages and friends, and Naver calendar tools) are stored encrypted (Node deployments), with provider apps configured in the dashboard; token refresh is automatic and connections can be revoked. |
+| **Gori Vault** | Manage encrypted credentials and OAuth connections, including refresh and revocation. | Per-workspace provider keys (several labelled keys per provider, picked per call with `connection`) and OAuth connections (several accounts per workspace, each connection belonging to one integration with its own permissions within its OAuth app's; Google accounts connected to Gmail and to YouTube separately (YouTube writes cost 50 quota units each; use the workspace's own Google app), Instagram Business and Creator accounts with Instagram read, publishing and comment tools, and Kakao and Naver Login accounts with profile, KakaoTalk calendar, messages and friends, and Naver calendar tools) are stored encrypted (Node deployments), with provider apps configured in the dashboard; token refresh is automatic and connections can be revoked. |
 | **Gori Hub** | Organize versioned connectors, tool schemas, setup instructions, and compatibility information. | Planned; two tool definitions currently live in the core. |
 
 Usage reporting and configurable quotas belong in the shared platform. Future SaaS billing will consume usage records through an optional module, keeping payment services out of connector execution.
@@ -162,7 +162,7 @@ npx wrangler secret put GORI_ADMIN_KEY         # at least 32 characters: openssl
 npx wrangler deploy
 ```
 
-Apply migrations before every deploy that adds one. Gori 1.0.0 starts from a single initial migration (`packages/storage/migrations/0001_initial.sql`); a database (D1, SQLite or PostgreSQL) created by a pre-1.0 build has no upgrade path and must be recreated. The admin dashboard is at `/admin/`, where provider keys are entered; Wrangler bundles `gori.config.js`, so redeploy after changing it. Set `GORI_PUBLIC_URL` too before connecting OAuth accounts. The D1 binding is required: without it every request answers 503.
+Apply migrations before every deploy that adds one. Gori 1.0.0 starts from the initial migration `packages/storage/migrations/0001_initial.sql`, and later releases add numbered files after it; a database (D1, SQLite or PostgreSQL) created by a pre-1.0 build has no upgrade path and must be recreated. The admin dashboard is at `/admin/`, where provider keys are entered; Wrangler bundles `gori.config.js`, so redeploy after changing it. Set `GORI_PUBLIC_URL` too before connecting OAuth accounts. The D1 binding is required: without it every request answers 503.
 
 ### Updating your deployment
 
@@ -185,6 +185,7 @@ Updates never arrive on their own: a deployment runs the code in its own reposit
 
 - **D1 (Workers):** `wrangler d1 migrations apply DB --remote` (part of `npm run deploy`) applies them and tracks them in D1's `d1_migrations` table. It runs before the new Worker deploys, so for a moment the old Worker runs against the new schema. Gori writes migrations additively where it can so the old code keeps working; a release whose migration cannot be additive says so in its notes. If the migration step fails, nothing deploys.
 - **SQLite and PostgreSQL (Node, Docker):** the server applies new migrations at startup, before it serves requests, and checks each applied file's checksum. An edited migration stops startup with a checksum error.
+- **Release notes:** a release that needs more than a deploy says so in [Schema changes and upgrades](docs/operations.md#schema-changes-and-upgrades), for example per-integration connections (`0002`), which turns existing Google connections into Gmail connections and changes `POST /v1/connections/start`.
 - **Back up first:** D1 has Time Travel (`npx wrangler d1 time-travel info DB`) to restore to a point before the update; for PostgreSQL and SQLite see [Operations](docs/operations.md).
 
 For local Workers development, copy `.dev.vars.example` to `.dev.vars` (ignored), fill it in and run `npx wrangler dev`. Wrangler is not pinned in this repository. The Worker bundles with Wrangler 4 (`npx wrangler deploy --dry-run`); it has not been verified against a live D1 database in this environment.
@@ -201,7 +202,7 @@ For local Workers development, copy `.dev.vars.example` to `.dev.vars` (ignored)
 - `docs/`: [connecting agents](docs/agents.md), [architecture and roadmap](docs/architecture.md), [HTTP API](docs/api.md), [configuration reference](docs/configuration.md), [operations](docs/operations.md), and the [development guide](docs/development.md).
 - Root `gori.config.js`: the startup config (the integrations and their access). Root `Dockerfile` and `wrangler.jsonc`: deployment configuration.
 
-Run commands from the repository root. `npm ci` installs workspace links from the lockfile; `npm test` and `npm run check` run checks across workspaces. To target one package, use `npm test --workspace=@gorihq/core`. Root `npm run dev` and `npm start` load the root `.env` file and run the Node app.
+Run commands from the repository root. `npm ci` installs workspace links from the lockfile; `npm test`, `npm run check`, `npm run lint` and `npm run format:check` run checks across workspaces. To target one package, use `npm test --workspace=@gorihq/core`. Root `npm run dev` and `npm start` load the root `.env` file and run the Node app.
 
 Both apps import `@gorihq/core` through its public exports. Keep shared code independent of deployment apps. The dashboard lives in `apps/dashboard` (plain static files, English with Korean localization). Usage and billing modules will be separated when implemented, without requiring separate deployments.
 
@@ -215,7 +216,7 @@ Use ES modules, two-space indentation, and descriptive names. Keep provider call
 
 ## Releases
 
-CI (`.github/workflows/ci.yml`) runs `npm ci`, `npm run check` and `npm test` against PostgreSQL 18 on every push to `main` and every pull request, forks included.
+CI (`.github/workflows/ci.yml`) runs two jobs on every push to `main` and every pull request, forks included: `lint` (`npm run lint` and `npm run format:check`) and `test` (`npm run check` and `npm test` against PostgreSQL 18). A repository ruleset on `main` requires a pull request with both checks passing and blocks direct and force pushes. Release-please's pull requests get no CI run (they are opened with the workflow's own token), so a repository admin merges them with the ruleset's pull-request bypass.
 
 Every package has its own semver version, all starting at 1.0.0. `.github/workflows/release.yml` runs release-please on every push to `main`; the npm and Docker jobs run only when that push created a release, that is the merge of a release pull request:
 

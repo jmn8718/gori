@@ -24,7 +24,12 @@ const sizes = [
 const EN = 'Korean services.<br>Connected to your agents.';
 const KO = 'AI 에이전트를 현실 세계와 잇는 고리.';
 
-const base = (w, h, body, extra = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+const base = (
+  w,
+  h,
+  body,
+  extra = '',
+) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500&family=JetBrains+Mono:wght@400;500&display=block" rel="stylesheet">
 <style>
 :root{--bg:#020617;--card:#0E1223;--muted:#1A1E2F;--fg:#F8FAFC;--mist:#94A3B8;--line:#334155;--green:#22C55E;
@@ -50,7 +55,7 @@ const ring = (size, stroke) => {
   const space = sw * 2.2;
   const green = c * 0.11;
   const gap = green + space * 2;
-  const deg = x => x / c * 360;
+  const deg = (x) => (x / c) * 360;
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true" style="display:block">
 <circle cx="50" cy="50" r="${r}" fill="none" stroke="#F8FAFC" stroke-width="${sw}" stroke-linecap="round"
  stroke-dasharray="${c - gap} ${c}" transform="rotate(${-45 + deg(gap / 2)} 50 50)"/>
@@ -64,7 +69,10 @@ function minimal({ w, h }) {
   const pad = wide ? 64 : 88;
   const ringSize = wide ? 200 : 280;
   const right = wide ? 72 : 88;
-  const head = Math.min(wide ? 50 : 64, Math.floor((w - right - ringSize - 56 - pad) / 11.7));
+  const head = Math.min(
+    wide ? 50 : 64,
+    Math.floor((w - right - ringSize - 56 - pad) / 11.7),
+  );
   const body = `
 <div style="position:absolute;left:${pad}px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:${wide ? 14 : 26}px">
   <div class="wm" style="font-size:${wide ? 30 : 36}px">Gori <span class="ko">고리</span></div>
@@ -122,15 +130,34 @@ function geometric({ w, h }) {
   const wide = w / h > 3;
   const pad = wide ? 64 : 88;
   const ringSize = wide ? 190 : 280;
-  const cx = w - (wide ? 250 : 260), cy = h / 2;
+  const cx = w - (wide ? 250 : 260),
+    cy = h / 2;
   const R = ringSize / 2;
   const nodes = wide
-    ? [{ x: cx - R - 90, y: cy - 60, t: 'naver' }, { x: cx - R - 90, y: cy + 60, t: 'kakao' }, { x: cx + R + 95, y: cy, t: 'agent' }]
-    : [{ x: cx - R - 70, y: cy - R - 30, t: 'naver' }, { x: cx - R - 70, y: cy + R + 30, t: 'kakao' }, { x: cx + R + 30, y: cy - R - 60, t: 'agent' }];
-  const textRight = Math.min(...nodes.map(n => n.x)) - 50 - 40;
+    ? [
+        { x: cx - R - 90, y: cy - 60, t: 'naver' },
+        { x: cx - R - 90, y: cy + 60, t: 'kakao' },
+        { x: cx + R + 95, y: cy, t: 'agent' },
+      ]
+    : [
+        { x: cx - R - 70, y: cy - R - 30, t: 'naver' },
+        { x: cx - R - 70, y: cy + R + 30, t: 'kakao' },
+        { x: cx + R + 30, y: cy - R - 60, t: 'agent' },
+      ];
+  const textRight = Math.min(...nodes.map((n) => n.x)) - 50 - 40;
   const head = Math.min(wide ? 44 : 58, Math.floor((textRight - pad) / 11.7));
-  const lines = nodes.map(n => `<line x1="${cx}" y1="${cy}" x2="${n.x}" y2="${n.y}" stroke="${n.t === 'agent' ? '#22C55E' : '#334155'}" stroke-width="1.5" ${n.t === 'agent' ? '' : 'stroke-dasharray="4 6"'}/>`).join('');
-  const labels = nodes.map(n => `<div class="node mono" style="left:${n.x}px;top:${n.y}px;${n.t === 'agent' ? 'color:var(--green);border-color:#22C55E' : ''}">${n.t}</div>`).join('');
+  const lines = nodes
+    .map(
+      (n) =>
+        `<line x1="${cx}" y1="${cy}" x2="${n.x}" y2="${n.y}" stroke="${n.t === 'agent' ? '#22C55E' : '#334155'}" stroke-width="1.5" ${n.t === 'agent' ? '' : 'stroke-dasharray="4 6"'}/>`,
+    )
+    .join('');
+  const labels = nodes
+    .map(
+      (n) =>
+        `<div class="node mono" style="left:${n.x}px;top:${n.y}px;${n.t === 'agent' ? 'color:var(--green);border-color:#22C55E' : ''}">${n.t}</div>`,
+    )
+    .join('');
   const body = `
 <div class="grid"></div>
 <svg width="${w}" height="${h}" style="position:absolute;inset:0" aria-hidden="true">${lines}</svg>
@@ -150,6 +177,7 @@ ${labels}
 
 const directions = { minimal, code, geometric };
 for (const [name, fn] of Object.entries(directions)) {
-  for (const s of sizes) writeFileSync(join(out, `${name}-${s.w}x${s.h}.html`), fn(s));
+  for (const s of sizes)
+    writeFileSync(join(out, `${name}-${s.w}x${s.h}.html`), fn(s));
 }
 console.log('ok');

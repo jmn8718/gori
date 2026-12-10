@@ -8,11 +8,11 @@ npm workspaces, one root lockfile, no build step for the API. `packages/core` ho
 
 ## Build, Test, and Development Commands
 
-Node 24 or later. From the root: `npm ci`, `npm run dev` (watch mode, loads `.env`), `npm test` (every workspace's `node --test` suite), `npm run check` (syntax check of entry points). Target one package with `npm test --workspace=@gorihq/storage`. `GORI_TEST_POSTGRES_URL` enables the live PostgreSQL test. Run `npm test` and `npm run check` before claiming work is done, and report any check you could not run.
+Node 24 or later. From the root: `npm ci`, `npm run dev` (watch mode, loads `.env`), `npm test` (every workspace's `node --test` suite), `npm run check` (syntax check of entry points), `npm run lint` (ESLint), `npm run format` and `npm run format:check` (Prettier). Target one package with `npm test --workspace=@gorihq/storage`. `GORI_TEST_POSTGRES_URL` enables the live PostgreSQL test. Run `npm test`, `npm run check`, `npm run lint` and `npm run format:check` before claiming work is done, and report any check you could not run.
 
 ## Coding Style & Naming Conventions
 
-ES modules, two-space indentation, descriptive identifiers, no formatter or linter configured. Tool IDs are `provider.action`; error codes are stable snake_case strings. Keep Node-specific APIs (`node:http`, `node:fs`, `node:sqlite`, `pg`) out of `packages/core` and out of any module the Worker imports. Keep changes focused on the requested behavior.
+ES modules and descriptive identifiers; Prettier sets the formatting (single quotes, two-space indentation, 80 columns) and ESLint checks the code, including a ban on `node:*` and `pg` imports in Worker-loaded code. Tool IDs are `provider.action`; error codes are stable snake_case strings. Keep Node-specific APIs (`node:http`, `node:fs`, `node:sqlite`, `pg`) out of `packages/core` and out of any module the Worker imports. Keep changes focused on the requested behavior.
 
 ## Testing Guidelines
 

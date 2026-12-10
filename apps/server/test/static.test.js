@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStaticHandler } from '../src/static.js';
@@ -26,17 +32,24 @@ test.before(() => {
 test.after(() => rmSync(base, { recursive: true, force: true }));
 
 const handler = createStaticHandler({ root });
-const get = (path, init = {}) => handler(new Request(`https://gori.test${path}`, init));
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-const secure = response => {
+const get = (path, init = {}) =>
+  handler(new Request(`https://gori.test${path}`, init));
+const CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const secure = (response) => {
   assert.equal(response.headers.get('content-security-policy'), CSP);
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
 };
 
 test('files are served with the right content type and the security headers', async () => {
-  const types = { '/admin/app.js': 'text/javascript; charset=utf-8', '/admin/style.css': 'text/css; charset=utf-8', '/admin/icons.svg': 'image/svg+xml',
-    '/admin/data.json': 'application/json; charset=utf-8', '/admin/sub/page.html': 'text/html; charset=utf-8' };
+  const types = {
+    '/admin/app.js': 'text/javascript; charset=utf-8',
+    '/admin/style.css': 'text/css; charset=utf-8',
+    '/admin/icons.svg': 'image/svg+xml',
+    '/admin/data.json': 'application/json; charset=utf-8',
+    '/admin/sub/page.html': 'text/html; charset=utf-8',
+  };
   for (const [path, type] of Object.entries(types)) {
     const response = await get(path);
     assert.equal(response.status, 200, path);
@@ -63,10 +76,16 @@ test('assets have an ETag, revalidate, and answer 304 to a matching If-None-Matc
   const etag = first.headers.get('etag');
   assert.match(etag, /^"[a-f0-9]{64}"$/);
   assert.equal(first.headers.get('cache-control'), 'no-cache');
-  const again = await get('/admin/app.js', { headers: { 'if-none-match': etag } });
+  const again = await get('/admin/app.js', {
+    headers: { 'if-none-match': etag },
+  });
   assert.equal(again.status, 304);
   secure(again);
-  assert.equal((await get('/admin/app.js', { headers: { 'if-none-match': '"other"' } })).status, 200);
+  assert.equal(
+    (await get('/admin/app.js', { headers: { 'if-none-match': '"other"' } }))
+      .status,
+    200,
+  );
 });
 
 test('HEAD returns the headers without a body, other methods get 405 with Allow', async () => {
@@ -90,9 +109,22 @@ test('unknown files are 404 with the security headers', async () => {
 
 test('every path trick is a 404 and never reads outside the root', async () => {
   const tricks = [
-    '/admin/../secret.txt', '/admin/%2e%2e/secret.txt', '/admin/%2E%2E/secret.txt', '/admin/..%2fsecret.txt', '/admin/%2e%2e%2fsecret.txt',
-    '/admin/%252e%252e/secret.txt', '/admin/sub/..%2f..%2fsecret.txt', '/admin/a%00b', '/admin/app.js%00.png', '/admin/a\\b', '/admin/..\\secret.txt',
-    '/admin//etc/passwd', '/admin/%2fetc/passwd', '/admin/sub//page.html', '/admin/%E0%A4%A', '/admin/leak.txt',
+    '/admin/../secret.txt',
+    '/admin/%2e%2e/secret.txt',
+    '/admin/%2E%2E/secret.txt',
+    '/admin/..%2fsecret.txt',
+    '/admin/%2e%2e%2fsecret.txt',
+    '/admin/%252e%252e/secret.txt',
+    '/admin/sub/..%2f..%2fsecret.txt',
+    '/admin/a%00b',
+    '/admin/app.js%00.png',
+    '/admin/a\\b',
+    '/admin/..\\secret.txt',
+    '/admin//etc/passwd',
+    '/admin/%2fetc/passwd',
+    '/admin/sub//page.html',
+    '/admin/%E0%A4%A',
+    '/admin/leak.txt',
   ];
   for (const path of tricks) {
     const response = await get(path);
@@ -110,17 +142,27 @@ test('a symlink inside the root to a file inside the root is fine; one pointing 
 });
 
 test('paths other than /admin return null so other handlers can run', async () => {
-  for (const path of ['/v1/tools', '/health', '/adminx', '/admin-old/app.js', '/']) assert.equal(await get(path), null, path);
+  for (const path of [
+    '/v1/tools',
+    '/health',
+    '/adminx',
+    '/admin-old/app.js',
+    '/',
+  ])
+    assert.equal(await get(path), null, path);
 });
 
 test('a missing public directory is a 404, not a crash', async () => {
   const missing = createStaticHandler({ root: join(base, 'does-not-exist') });
-  assert.equal((await missing(new Request('https://gori.test/admin/'))).status, 404);
+  assert.equal(
+    (await missing(new Request('https://gori.test/admin/'))).status,
+    404,
+  );
 });
 
 // Wiring inside createHandler.
 const env = { GORI_ADMIN_KEY: 'a'.repeat(40), GORI_API_KEY: 't'.repeat(40) };
-const request = path => new Request(`https://gori.test${path}`);
+const request = (path) => new Request(`https://gori.test${path}`);
 
 test('createHandler serves the dashboard when the admin API is enabled', async () => {
   const handle = createHandler(env, { store: {}, publicDir: root });
@@ -130,8 +172,19 @@ test('createHandler serves the dashboard when the admin API is enabled', async (
 });
 
 test('createHandler returns 404 for the dashboard when the admin key or storage is missing', async () => {
-  assert.equal((await createHandler({ ...env, GORI_ADMIN_KEY: undefined }, { store: {}, publicDir: root })(request('/admin/'))).status, 404);
-  assert.equal((await createHandler(env, { publicDir: root })(request('/admin/'))).status, 404);
+  assert.equal(
+    (
+      await createHandler(
+        { ...env, GORI_ADMIN_KEY: undefined },
+        { store: {}, publicDir: root },
+      )(request('/admin/'))
+    ).status,
+    404,
+  );
+  assert.equal(
+    (await createHandler(env, { publicDir: root })(request('/admin/'))).status,
+    404,
+  );
 });
 
 test('the dashboard does not shadow the API', async () => {
@@ -141,39 +194,71 @@ test('the dashboard does not shadow the API', async () => {
 });
 
 // The member dashboard: same root, mounted at /dashboard/ with member/index.html as its entry.
-const member = createStaticHandler({ root, prefix: '/dashboard', entry: 'member/' });
-const getMember = path => member(new Request(`https://gori.test${path}`));
+const member = createStaticHandler({
+  root,
+  prefix: '/dashboard',
+  entry: 'member/',
+});
+const getMember = (path) => member(new Request(`https://gori.test${path}`));
 
 test('the member handler serves its own index, the shared files, and redirects /dashboard', async () => {
-  assert.match(await (await getMember('/dashboard/')).text(), /<title>member<\/title>/);
+  assert.match(
+    await (await getMember('/dashboard/')).text(),
+    /<title>member<\/title>/,
+  );
   assert.equal((await getMember('/dashboard/app.js')).status, 200);
   const redirect = await getMember('/dashboard');
-  assert.deepEqual([redirect.status, redirect.headers.get('location')], [308, '/dashboard/']);
+  assert.deepEqual(
+    [redirect.status, redirect.headers.get('location')],
+    [308, '/dashboard/'],
+  );
   assert.equal(await getMember('/admin/'), null);
   assert.equal(await get('/dashboard/'), null);
 });
 
 test('member paths with traversal tricks are 404', async () => {
-  for (const path of ['/dashboard/member/../x', '/dashboard/%2e%2e/secret.txt', '/dashboard/..%2fsecret.txt', '/dashboard/%252e%252e/secret.txt',
-    '/dashboard/a\\b', '/dashboard//etc/passwd', '/dashboard/leak.txt']) {
+  for (const path of [
+    '/dashboard/member/../x',
+    '/dashboard/%2e%2e/secret.txt',
+    '/dashboard/..%2fsecret.txt',
+    '/dashboard/%252e%252e/secret.txt',
+    '/dashboard/a\\b',
+    '/dashboard//etc/passwd',
+    '/dashboard/leak.txt',
+  ]) {
     const response = await getMember(path);
     if (response === null) continue;
     assert.equal(response.status, 404, path);
   }
 });
 
-const publicEnv = { GORI_API_KEY: 't'.repeat(40), GORI_PUBLIC_URL: 'https://gori.test' };
+const publicEnv = {
+  GORI_API_KEY: 't'.repeat(40),
+  GORI_PUBLIC_URL: 'https://gori.test',
+};
 test('createHandler serves the member dashboard with a store and a public URL, with no admin key', async () => {
   const handle = createHandler(publicEnv, { store: {}, publicDir: root });
   assert.match(await (await handle(request('/dashboard/'))).text(), /member/);
   assert.equal((await handle(request('/dashboard/app.js'))).status, 200);
   assert.equal((await handle(request('/admin/'))).status, 404);
-  assert.equal((await (await handle(request('/dashboard/config.json'))).json()).name, 'Gori');
+  assert.equal(
+    (await (await handle(request('/dashboard/config.json'))).json()).name,
+    'Gori',
+  );
 });
 
 test('createHandler answers 404 for the member dashboard without a public URL or storage', async () => {
-  for (const handle of [createHandler({ GORI_API_KEY: 't'.repeat(40) }, { store: {}, publicDir: root }), createHandler(publicEnv, { publicDir: root })]) {
+  for (const handle of [
+    createHandler(
+      { GORI_API_KEY: 't'.repeat(40) },
+      { store: {}, publicDir: root },
+    ),
+    createHandler(publicEnv, { publicDir: root }),
+  ]) {
     const response = await handle(request('/dashboard/'));
-    assert.deepEqual([response.status, await response.json()], [404, { error: 'not_found' }]);
+    assert.deepEqual(
+      [response.status, await response.json()],
+      [404, { error: 'not_found' }],
+    );
   }
 });

@@ -12,13 +12,39 @@ export function scriptedFetcher(...handlers) {
   fetcher.calls = calls;
   return fetcher;
 }
-export const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+export const jsonResponse = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
 
 // Checks a tool result against its declared outputSchema the way a validating MCP client would: types of the declared properties only.
-const typeOk = (schema, value) => [schema.type].flat().some(type => type === 'null' ? value === null : type === 'integer' ? Number.isInteger(value)
-  : type === 'array' ? Array.isArray(value) : type === 'object' ? value !== null && typeof value === 'object' && !Array.isArray(value) : typeof value === type);
+const typeOk = (schema, value) =>
+  [schema.type]
+    .flat()
+    .some((type) =>
+      type === 'null'
+        ? value === null
+        : type === 'integer'
+          ? Number.isInteger(value)
+          : type === 'array'
+            ? Array.isArray(value)
+            : type === 'object'
+              ? value !== null &&
+                typeof value === 'object' &&
+                !Array.isArray(value)
+              : typeof value === type,
+    );
 export function assertMatchesSchema(schema, value, path = 'result') {
-  if (!typeOk(schema, value)) throw new Error(`${path} is ${JSON.stringify(value)}, schema says ${JSON.stringify(schema.type)}`);
-  for (const [key, property] of Object.entries(schema.properties ?? {})) if (value?.[key] !== undefined) assertMatchesSchema(property, value[key], `${path}.${key}`);
-  if (schema.items && Array.isArray(value)) value.forEach((item, index) => assertMatchesSchema(schema.items, item, `${path}[${index}]`));
+  if (!typeOk(schema, value))
+    throw new Error(
+      `${path} is ${JSON.stringify(value)}, schema says ${JSON.stringify(schema.type)}`,
+    );
+  for (const [key, property] of Object.entries(schema.properties ?? {}))
+    if (value?.[key] !== undefined)
+      assertMatchesSchema(property, value[key], `${path}.${key}`);
+  if (schema.items && Array.isArray(value))
+    value.forEach((item, index) =>
+      assertMatchesSchema(schema.items, item, `${path}[${index}]`),
+    );
 }

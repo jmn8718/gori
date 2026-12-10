@@ -14,11 +14,44 @@ const DEFAULT_PUBLIC_DIR = new URL('../../dashboard/public/', import.meta.url);
 
 // `plugins` (core plugins.js) and `dashboards` ({ admin?, member? }: static handlers tried before the dashboard's own files, which
 // serve a plugin's screens) are for a deployment built on core; core passes neither.
-export function createHandler(env, { store, fetcher, publicDir = DEFAULT_PUBLIC_DIR, catalog, plugins, dashboards = {} } = {}) {
-  const first = (extra, own) => (extra ? async request => (await extra(request)) ?? own(request) : own);
+export function createHandler(
+  env,
+  {
+    store,
+    fetcher,
+    publicDir = DEFAULT_PUBLIC_DIR,
+    catalog,
+    plugins,
+    dashboards = {},
+  } = {},
+) {
+  const first = (extra, own) =>
+    extra ? async (request) => (await extra(request)) ?? own(request) : own;
   // The dashboard is served exactly when the admin API is on: it has nothing to show without it.
-  const dashboard = store && env.GORI_ADMIN_KEY ? first(dashboards.admin, createStaticHandler({ root: publicDir })) : undefined;
+  const dashboard =
+    store && env.GORI_ADMIN_KEY
+      ? first(dashboards.admin, createStaticHandler({ root: publicDir }))
+      : undefined;
   // The member dashboard needs storage and a public URL (invite and sign-in links), never the admin key.
-  const memberDashboard = store && env.GORI_PUBLIC_URL ? first(dashboards.member, createStaticHandler({ root: publicDir, prefix: DASHBOARD_PATH, entry: 'member/' })) : undefined;
-  return createCoreHandler(env, { store, fetcher, catalog, integrations: config, dashboard, memberDashboard, plugins, createAudit: actor => createAdmin(store, { actor }) });
+  const memberDashboard =
+    store && env.GORI_PUBLIC_URL
+      ? first(
+          dashboards.member,
+          createStaticHandler({
+            root: publicDir,
+            prefix: DASHBOARD_PATH,
+            entry: 'member/',
+          }),
+        )
+      : undefined;
+  return createCoreHandler(env, {
+    store,
+    fetcher,
+    catalog,
+    integrations: config,
+    dashboard,
+    memberDashboard,
+    plugins,
+    createAudit: (actor) => createAdmin(store, { actor }),
+  });
 }

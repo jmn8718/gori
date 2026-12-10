@@ -23,7 +23,7 @@ export default {
   executions: renderExecutions,
   audit: renderAudit,
   settings: renderSettings,
-  notfound: async ctx => h('p', {}, ctx.i18n.t('notfound.lead')),
+  notfound: async (ctx) => h('p', {}, ctx.i18n.t('notfound.lead')),
 };
 
 // The member app's views: its workspaces, one workspace, an invite and the member's account. Everything else is not found.
@@ -35,5 +35,5 @@ export const memberViews = {
   invite: renderInvite,
   account: renderAccount,
   settings: renderSettings,
-  notfound: async ctx => h('p', {}, ctx.i18n.t('notfound.lead')),
+  notfound: async (ctx) => h('p', {}, ctx.i18n.t('notfound.lead')),
 };

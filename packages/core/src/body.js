@@ -31,7 +31,9 @@ export async function readJsonBody(request, maxBytes) {
   try {
     const read = await readText(request, maxBytes);
     return read.error ? read : { input: JSON.parse(read.text) };
-  } catch { return { status: 400, error: 'invalid_json' }; }
+  } catch {
+    return { status: 400, error: 'invalid_json' };
+  }
 }
 
 // Reads an application/x-www-form-urlencoded body capped at `maxBytes`: URLSearchParams, or null when oversized or unreadable.
@@ -40,5 +42,7 @@ export async function readFormBody(request, maxBytes) {
   try {
     const read = await readText(request, maxBytes);
     return read.error ? null : new URLSearchParams(read.text);
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }

@@ -62,7 +62,8 @@ export function usePlugins(list = []) {
   if (list === installed) return;
   const names = new Set();
   for (const plugin of list) {
-    if (!NAME.test(plugin?.name ?? '') || names.has(plugin.name)) throw new TypeError(`Invalid or duplicate plugin name: ${plugin?.name}`);
+    if (!NAME.test(plugin?.name ?? '') || names.has(plugin.name))
+      throw new TypeError(`Invalid or duplicate plugin name: ${plugin?.name}`);
     names.add(plugin.name);
   }
   installed = list;
@@ -71,76 +72,123 @@ export function usePlugins(list = []) {
 // Core's run-path limits (`defaults`, { quota, rate }) with each plugin's keys over them, in order.
 export async function limitsFor(workspaceId, store, env, defaults) {
   let limits = defaults;
-  for (const plugin of installed) if (plugin.limits) limits = { ...limits, ...await plugin.limits({ workspaceId, store, env, limits }) };
+  for (const plugin of installed)
+    if (plugin.limits)
+      limits = {
+        ...limits,
+        ...(await plugin.limits({ workspaceId, store, env, limits })),
+      };
   return limits;
 }
 
 // The config's public integrations plus what plugins open to the workspace. The operator (workspaceId null) gets only the public ones.
 export async function allowedIntegrations(store, workspaceId) {
-  if (workspaceId == null || !installed.some(plugin => plugin.integrations)) return [...publicIntegrations];
+  if (workspaceId == null || !installed.some((plugin) => plugin.integrations))
+    return [...publicIntegrations];
   const open = new Set(publicIntegrations);
   for (const plugin of installed) {
-    for (const id of await plugin.integrations?.({ workspaceId, store }) ?? []) if (isIntegration(id)) open.add(id);
+    for (const id of (await plugin.integrations?.({ workspaceId, store })) ??
+      [])
+      if (isIntegration(id)) open.add(id);
   }
   return [...open].sort();
 }
 
 export async function opensWorkspace(principal, workspaceId, store) {
-  for (const plugin of installed) if (await plugin.openWorkspace?.({ principal, workspaceId, store })) return true;
+  for (const plugin of installed)
+    if (await plugin.openWorkspace?.({ principal, workspaceId, store }))
+      return true;
   return false;
 }
 
 // Whether every plugin permits a member's action (see `permits` above).
 export async function permits(principal, action, workspaceId, store) {
-  for (const plugin of installed) if (plugin.permits && !await plugin.permits({ principal, action, workspaceId, store })) return false;
+  for (const plugin of installed)
+    if (
+      plugin.permits &&
+      !(await plugin.permits({ principal, action, workspaceId, store }))
+    )
+      return false;
   return true;
 }
 
 export async function addingMember(details, store) {
-  for (const plugin of installed) await plugin.addingMember?.({ ...details, store });
+  for (const plugin of installed)
+    await plugin.addingMember?.({ ...details, store });
 }
 
 // A member's account: core's workspaces plus each plugin's `me` fields; a plugin's workspace entry joins the list, or adds its
 // fields to core's entry for the same id. Sorted by name, then id, as core lists them.
 export async function memberAccount(user, store) {
-  const workspaces = new Map((await store.listUserWorkspaces(user.id)).map(workspace => [workspace.id, workspace]));
+  const workspaces = new Map(
+    (await store.listUserWorkspaces(user.id)).map((workspace) => [
+      workspace.id,
+      workspace,
+    ]),
+  );
   const account = {};
   for (const plugin of installed) {
     if (!plugin.me) continue;
-    const { workspaces: more = [], ...fields } = await plugin.me({ user, store }) ?? {};
+    const { workspaces: more = [], ...fields } =
+      (await plugin.me({ user, store })) ?? {};
     Object.assign(account, fields);
-    for (const workspace of more) workspaces.set(workspace.id, { ...workspaces.get(workspace.id), ...workspace });
+    for (const workspace of more)
+      workspaces.set(workspace.id, {
+        ...workspaces.get(workspace.id),
+        ...workspace,
+      });
   }
-  const order = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const order = (a, b) =>
+    a.name < b.name
+      ? -1
+      : a.name > b.name
+        ? 1
+        : a.id < b.id
+          ? -1
+          : a.id > b.id
+            ? 1
+            : 0;
   return { workspaces: [...workspaces.values()].sort(order), ...account };
 }
 
 export async function letsSignIn(email, store) {
-  for (const plugin of installed) if (await plugin.signIn?.({ email, store })) return true;
+  for (const plugin of installed)
+    if (await plugin.signIn?.({ email, store })) return true;
   return false;
 }
 
 // Whether every plugin admits it (see `admit` above).
 export async function admits(kind, details, store) {
-  for (const plugin of installed) if (plugin.admit && !await plugin.admit({ kind, ...details, store })) return false;
+  for (const plugin of installed)
+    if (plugin.admit && !(await plugin.admit({ kind, ...details, store })))
+      return false;
   return true;
 }
 
 // The plugins' entries under `key` and `part`, e.g. part('routes', 'admin'), in plugin order.
-export const part = (key, kind) => installed.flatMap(plugin => plugin[key]?.[kind] ?? []);
+export const part = (key, kind) =>
+  installed.flatMap((plugin) => plugin[key]?.[kind] ?? []);
 
 // One `extend` and one migration list for @gorihq/storage from every plugin's `store`; two plugins adding one method name throw.
 export function storeOptions(list = []) {
-  const extensions = list.map(plugin => plugin.store?.extend).filter(Boolean);
-  const extend = extensions.length ? (adapter, options) => {
-    const methods = {};
-    for (const extension of extensions) {
-      for (const [name, method] of Object.entries(extension(adapter, options))) {
-        if (name in methods) throw new TypeError(`Two plugins add store method ${name}`);
-        methods[name] = method;
+  const extensions = list.map((plugin) => plugin.store?.extend).filter(Boolean);
+  const extend = extensions.length
+    ? (adapter, options) => {
+        const methods = {};
+        for (const extension of extensions) {
+          for (const [name, method] of Object.entries(
+            extension(adapter, options),
+          )) {
+            if (name in methods)
+              throw new TypeError(`Two plugins add store method ${name}`);
+            methods[name] = method;
+          }
+        }
+        return methods;
       }
-    }
-    return methods;
-  } : undefined;
-  return { extend, migrations: list.flatMap(plugin => plugin.store?.migrations ?? []) };
+    : undefined;
+  return {
+    extend,
+    migrations: list.flatMap((plugin) => plugin.store?.migrations ?? []),
+  };
 }

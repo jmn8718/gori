@@ -20,7 +20,17 @@ import { errorState, skeletonRows } from './views/states.js';
 const DASHBOARD_BASE = '/dashboard';
 
 // `load` imports a plugin's dashboard module (see start); injectable for tests.
-export function createApp({ mode = 'admin', document, window, fetch, storage, languages = [], views, redirect = url => window.location.assign(url), load = url => import(url) }) {
+export function createApp({
+  mode = 'admin',
+  document,
+  window,
+  fetch,
+  storage,
+  languages = [],
+  views,
+  redirect = (url) => window.location.assign(url),
+  load = (url) => import(url),
+}) {
   const member = mode === 'member';
   views ??= member ? memberViews : defaultViews;
   const session = createSession(storage.session);
@@ -36,19 +46,39 @@ export function createApp({ mode = 'admin', document, window, fetch, storage, la
   let rendered = null;
   let heading = null;
 
-  const mount = element => { const root = document.getElementById('app'); clear(root); root.append(element); };
+  const mount = (element) => {
+    const root = document.getElementById('app');
+    clear(root);
+    root.append(element);
+  };
   // A member request never carries the admin key, even one left in this tab's sessionStorage by /admin/.
-  const makeApi = (getKey, onUnauthorized) => createApi({ fetch: (...args) => fetch(...args), base: member ? '/v1/dashboard/' : '/v1/admin/', getKey: member ? () => null : getKey, onUnauthorized });
-  const stop = ({ force = false } = {}) => { navigation += 1; controller?.abort(); controller = null; closeAllDialogs(document, { force }); };
+  const makeApi = (getKey, onUnauthorized) =>
+    createApi({
+      fetch: (...args) => fetch(...args),
+      base: member ? '/v1/dashboard/' : '/v1/admin/',
+      getKey: member ? () => null : getKey,
+      onUnauthorized,
+    });
+  const stop = ({ force = false } = {}) => {
+    navigation += 1;
+    controller?.abort();
+    controller = null;
+    closeAllDialogs(document, { force });
+  };
 
   // Members sign in at the site root (/) and use the dashboard at /dashboard/. Both pages run this app, so moving
   // between them only rewrites the address; the hash (an invite, say) goes along.
-  const moveTo = path => { if (window.location.pathname !== path) window.history.replaceState(null, '', `${path}${window.location.hash}`); };
+  const moveTo = (path) => {
+    if (window.location.pathname !== path)
+      window.history.replaceState(null, '', `${path}${window.location.hash}`);
+  };
 
   function showSignin(messageKey) {
     stop({ force: true });
     if (member) moveTo('/');
-    const view = (member ? renderMemberSignin : renderSignin)(ctx, { messageKey });
+    const view = (member ? renderMemberSignin : renderSignin)(ctx, {
+      messageKey,
+    });
     mount(view.element);
     view.heading.focus();
   }
@@ -57,18 +87,44 @@ export function createApp({ mode = 'admin', document, window, fetch, storage, la
     const main = document.querySelector('#main .page-body');
     if (!main) return;
     main.querySelector('[data-error=signout]')?.remove();
-    main.prepend(h('div', { class: 'ds-alert ds-alert--danger', role: 'alert', 'data-error': 'signout' }, h('p', { class: 'ds-alert__body' }, i18n.t('signout.failed'))));
+    main.prepend(
+      h(
+        'div',
+        {
+          class: 'ds-alert ds-alert--danger',
+          role: 'alert',
+          'data-error': 'signout',
+        },
+        h('p', { class: 'ds-alert__body' }, i18n.t('signout.failed')),
+      ),
+    );
   }
 
   const ctx = {
-    mode, document, i18n, session, theme, makeApi,
+    mode,
+    document,
+    i18n,
+    session,
+    theme,
+    makeApi,
     // Browser-only preferences, such as a closed hint card.
     prefs: storage.local,
     // The signed-in member ({ user, workspaces }) in member mode; null until GET me or sign-in answers.
     me: null,
-    copyText: async text => { try { await window.navigator.clipboard.writeText(text); return true; } catch { return false; } },
+    copyText: async (text) => {
+      try {
+        await window.navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     // Member mode never touches the admin key store: an operator may hold a key in this same tab.
-    api: makeApi(session.getKey, () => { if (member) ctx.me = null; else session.clear(); showSignin('error.unauthorized'); }),
+    api: makeApi(session.getKey, () => {
+      if (member) ctx.me = null;
+      else session.clear();
+      showSignin('error.unauthorized');
+    }),
     signal: undefined,
     platformName: undefined,
     // What config.json says of each installed integration and OAuth provider (names, kinds, key fields): views read it, never hardcode a provider.
@@ -77,12 +133,24 @@ export function createApp({ mode = 'admin', document, window, fetch, storage, la
     extensions: { nav: [], views: {} },
     // Sends the whole browser to another site (an OAuth consent screen). Injectable so tests do not navigate.
     redirect,
-    navigate: hash => { window.location.hash = hash; return render(); },
+    navigate: (hash) => {
+      window.location.hash = hash;
+      return render();
+    },
     rerender: () => render(),
     // Updates the address bar for in-page state (filters) without rendering again or adding a history entry.
-    setHash: hash => { rendered = hash; window.history.replaceState(null, '', hash); },
-    setTitle: text => { if (heading) heading.textContent = text; },
-    setLanguage(code) { i18n.setLang(code); document.documentElement.setAttribute('lang', i18n.lang); return render(); },
+    setHash: (hash) => {
+      rendered = hash;
+      window.history.replaceState(null, '', hash);
+    },
+    setTitle: (text) => {
+      if (heading) heading.textContent = text;
+    },
+    setLanguage(code) {
+      i18n.setLang(code);
+      document.documentElement.setAttribute('lang', i18n.lang);
+      return render();
+    },
     async signOut() {
       if (member) {
         // The server clears the cookie. If it could not, the session still works, so the page stays signed in and says so;
@@ -90,7 +158,10 @@ export function createApp({ mode = 'admin', document, window, fetch, storage, la
         try {
           await ctx.api.post('sign-out', {});
         } catch (error) {
-          if (error?.status !== 401) { showSignOutError(); return; }
+          if (error?.status !== 401) {
+            showSignOutError();
+            return;
+          }
         }
         ctx.me = null;
         // Back to the sign-in page at /, with no page carried over for whoever signs in next.
@@ -107,7 +178,11 @@ export function createApp({ mode = 'admin', document, window, fetch, storage, la
   function bareCard() {
     const heading = h('h1', { id: 'page-title', tabindex: '-1' });
     const main = h('div', {}, skeletonRows(2));
-    const element = h('main', { class: 'signin', id: 'main' }, h('section', { class: 'signin__card ds-card' }, heading, main));
+    const element = h(
+      'main',
+      { class: 'signin', id: 'main' },
+      h('section', { class: 'signin__card ds-card' }, heading, main),
+    );
     return { element, main, heading };
   }
 
@@ -119,7 +194,9 @@ export function createApp({ mode = 'admin', document, window, fetch, storage, la
     rendered = window.location.hash;
     if (member && !ctx.me) {
       try {
-        ctx.me = await makeApi(null, () => {}).get('me', { signal: controller.signal });
+        ctx.me = await makeApi(null, () => {}).get('me', {
+          signal: controller.signal,
+        });
         local.me = ctx.me;
       } catch (error) {
         if (id !== navigation || error?.name === 'AbortError') return;
@@ -130,19 +207,37 @@ export function createApp({ mode = 'admin', document, window, fetch, storage, la
       if (id !== navigation) return;
     }
     if (member) moveTo(`${DASHBOARD_BASE}/`);
-    if (!member && !session.getKey()) { showSignin(); return; }
+    if (!member && !session.getKey()) {
+      showSignin();
+      return;
+    }
     const parsed = parseHash(window.location.hash);
     // A plugin's screen never shadows a core route.
-    const route = parsed.name === 'notfound' ? extensionRoute(window.location.hash, ctx.extensions.views) ?? parsed : parsed;
+    const route =
+      parsed.name === 'notfound'
+        ? (extensionRoute(window.location.hash, ctx.extensions.views) ?? parsed)
+        : parsed;
     // An invite stands alone, like sign-in: a card with no sidebar or bar.
-    const shell = member && route.name === 'invite' ? bareCard(route) : renderShell(local, route, skeletonRows(4));
+    const shell =
+      member && route.name === 'invite'
+        ? bareCard(route)
+        : renderShell(local, route, skeletonRows(4));
     heading = shell.heading;
     mount(shell.element);
     let content;
     try {
-      content = await (route.extension ? ctx.extensions.views[route.name] : views[route.name] ?? views.notfound)(local, route);
+      content = await (
+        route.extension
+          ? ctx.extensions.views[route.name]
+          : (views[route.name] ?? views.notfound)
+      )(local, route);
     } catch (error) {
-      if (id !== navigation || error?.name === 'AbortError' || error?.code === 'unauthorized') return;
+      if (
+        id !== navigation ||
+        error?.name === 'AbortError' ||
+        error?.code === 'unauthorized'
+      )
+        return;
       content = errorState(local, error, () => render());
     }
     if (id !== navigation) return;
@@ -156,25 +251,55 @@ export function createApp({ mode = 'admin', document, window, fetch, storage, la
     async start() {
       // The deployment's name (GORI_PLATFORM_NAME), public and read once; the built-in name stays if it cannot be read.
       try {
-        const response = await fetch(member ? `${DASHBOARD_BASE}/config.json` : 'config.json', { headers: {} });
-        const { name, modules, integrations, oauth_providers } = response.ok ? await response.json() : {};
-        if (typeof name === 'string' && name) { ctx.platformName = name; document.title = name; }
-        const isMap = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-        if (isMap(integrations) && isMap(oauth_providers)) ctx.catalog = { integrations, oauth_providers };
+        const response = await fetch(
+          member ? `${DASHBOARD_BASE}/config.json` : 'config.json',
+          { headers: {} },
+        );
+        const { name, modules, integrations, oauth_providers } = response.ok
+          ? await response.json()
+          : {};
+        if (typeof name === 'string' && name) {
+          ctx.platformName = name;
+          document.title = name;
+        }
+        const isMap = (value) =>
+          value !== null && typeof value === 'object' && !Array.isArray(value);
+        if (isMap(integrations) && isMap(oauth_providers))
+          ctx.catalog = { integrations, oauth_providers };
         // Same-origin paths only (the CSP allows no other script); a module that fails to load is left out.
         for (const url of Array.isArray(modules) ? modules : []) {
-          if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')) continue;
+          if (
+            typeof url !== 'string' ||
+            !url.startsWith('/') ||
+            url.startsWith('//')
+          )
+            continue;
           try {
-            const { nav = [], views: screens = {}, messages = {} } = (await load(url)).default ?? {};
+            const {
+              nav = [],
+              views: screens = {},
+              messages = {},
+            } = (await load(url)).default ?? {};
             ctx.extensions.nav.push(...nav);
             Object.assign(ctx.extensions.views, screens);
             // A module's strings never replace core's.
-            for (const [code, entries] of Object.entries(messages)) if (catalogs[code]) catalogs[code] = Object.assign({ ...entries }, catalogs[code]);
-          } catch { /* left out */ }
+            for (const [code, entries] of Object.entries(messages))
+              if (catalogs[code])
+                catalogs[code] = Object.assign({ ...entries }, catalogs[code]);
+          } catch {
+            /* left out */
+          }
         }
-      } catch { /* keep the default */ }
-      window.addEventListener('hashchange', () => { if (window.location.hash !== rendered) render(); });
-      document.querySelector('.ds-skip')?.addEventListener('click', event => { event.preventDefault(); document.getElementById('main')?.focus(); });
+      } catch {
+        /* keep the default */
+      }
+      window.addEventListener('hashchange', () => {
+        if (window.location.hash !== rendered) render();
+      });
+      document.querySelector('.ds-skip')?.addEventListener('click', (event) => {
+        event.preventDefault();
+        document.getElementById('main')?.focus();
+      });
       await render();
     },
     navigate: ctx.navigate,

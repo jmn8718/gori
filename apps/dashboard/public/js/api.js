@@ -9,9 +9,18 @@ export class ApiError extends Error {
   }
 }
 
-export function createApi({ fetch, base = '/v1/admin/', getKey, onUnauthorized }) {
+export function createApi({
+  fetch,
+  base = '/v1/admin/',
+  getKey,
+  onUnauthorized,
+}) {
   async function request(method, path, { query = {}, body, signal } = {}) {
-    const search = new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined && value !== null && value !== '')).toString();
+    const search = new URLSearchParams(
+      Object.entries(query).filter(
+        ([, value]) => value !== undefined && value !== null && value !== '',
+      ),
+    ).toString();
     const headers = { Accept: 'application/json' };
     const key = getKey();
     if (key) headers.Authorization = `Bearer ${key}`;
@@ -19,7 +28,12 @@ export function createApi({ fetch, base = '/v1/admin/', getKey, onUnauthorized }
     if (method !== 'GET') headers['Content-Type'] = 'application/json';
     let response;
     try {
-      response = await fetch(`${base}${path}${search ? `?${search}` : ''}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), signal });
+      response = await fetch(`${base}${path}${search ? `?${search}` : ''}`, {
+        method,
+        headers,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        signal,
+      });
     } catch (error) {
       if (error?.name === 'AbortError') throw error;
       throw new ApiError('network_error', 0);
@@ -28,12 +42,21 @@ export function createApi({ fetch, base = '/v1/admin/', getKey, onUnauthorized }
     // A 204, or any success with no body (sign-out), has nothing to parse.
     if (response.ok && !text) return null;
     let data = null;
-    try { data = JSON.parse(text); } catch { /* not JSON */ }
+    try {
+      data = JSON.parse(text);
+    } catch {
+      /* not JSON */
+    }
     if (response.status === 401) {
       onUnauthorized?.();
       throw new ApiError(data?.error ?? 'unauthorized', 401);
     }
-    if (!response.ok) throw new ApiError(data?.error ?? 'bad_response', response.status, data?.message);
+    if (!response.ok)
+      throw new ApiError(
+        data?.error ?? 'bad_response',
+        response.status,
+        data?.message,
+      );
     if (data === null) throw new ApiError('bad_response', response.status);
     return data;
   }
@@ -41,7 +64,8 @@ export function createApi({ fetch, base = '/v1/admin/', getKey, onUnauthorized }
     get: (path, options) => request('GET', path, options),
     post: (path, body, options) => request('POST', path, { ...options, body }),
     put: (path, body, options) => request('PUT', path, { ...options, body }),
-    patch: (path, body, options) => request('PATCH', path, { ...options, body }),
+    patch: (path, body, options) =>
+      request('PATCH', path, { ...options, body }),
     delete: (path, options) => request('DELETE', path, options),
   };
 }

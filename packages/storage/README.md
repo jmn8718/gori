@@ -29,7 +29,7 @@ The database parent directory must already exist. Opening a database applies num
 
 ## Migrations
 
-`migrations/` holds one squashed `0001_initial.sql`, the whole schema of Gori 1.0.0, shared by SQLite, PostgreSQL and D1. New migrations number from `0002`, applied in name order. Never edit an applied migration (SQLite and PostgreSQL check checksums at open and refuse to start); add a new numbered file. A same-named file under `migrations/postgres/` replaces a shared file for PostgreSQL only when its SQL must differ. A database created before 1.0.0 has no upgrade path and must be recreated.
+`migrations/` holds the squashed `0001_initial.sql`, the whole schema of Gori 1.0.0, and the numbered files after it (`0002_connection_integration.sql`: one integration per OAuth connection), shared by SQLite, PostgreSQL and D1, applied in name order. Never edit an applied migration (SQLite and PostgreSQL check checksums at open and refuse to start); add a new numbered file. A same-named file under `migrations/postgres/` replaces a shared file for PostgreSQL only when its SQL must differ. A database created before 1.0.0 has no upgrade path and must be recreated.
 
 Extensions (plugins) pass their own migration folders, applied after core's (`migrations` below, or a plugin's `store.migrations`); for D1, `scripts/assemble-migrations.js` assembles core's and their files into one folder.
 

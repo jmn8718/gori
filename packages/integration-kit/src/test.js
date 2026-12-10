@@ -10,7 +10,12 @@ export function fakeFetch(handler = () => ({})) {
   const calls = [];
   const fetch = async (input, init = {}) => {
     const url = String(input instanceof Request ? input.url : input);
-    calls.push({ url, method: init.method ?? 'GET', headers: Object.fromEntries(new Headers(init.headers)), body: init.body });
+    calls.push({
+      url,
+      method: init.method ?? 'GET',
+      headers: Object.fromEntries(new Headers(init.headers)),
+      body: init.body,
+    });
     const result = await handler(url, init);
     if (result instanceof Error) throw result;
     return result instanceof Response ? result : Response.json(result);
@@ -25,13 +30,21 @@ const NODE_ONLY = new Set(builtinModules);
 // shortcut: follows relative imports only, not packages the integration depends on; check those packages the same way when needed.
 export function checkWebOnly(url) {
   const seen = new Set();
-  const visit = file => {
+  const visit = (file) => {
     if (seen.has(file)) return;
     seen.add(file);
     const source = readFileSync(new URL(file), 'utf8');
     // Not preceded by a quote or word character, so data such as `['from', 'to']` is not read as an import.
-    for (const [, specifier] of source.matchAll(/(?<!['"\w])(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
-      if (specifier.startsWith('node:') || NODE_ONLY.has(specifier.split('/')[0])) throw new Error(`${file} imports ${specifier}, a Node-only module; integrations use Web APIs only`);
+    for (const [, specifier] of source.matchAll(
+      /(?<!['"\w])(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g,
+    )) {
+      if (
+        specifier.startsWith('node:') ||
+        NODE_ONLY.has(specifier.split('/')[0])
+      )
+        throw new Error(
+          `${file} imports ${specifier}, a Node-only module; integrations use Web APIs only`,
+        );
       if (specifier.startsWith('.')) visit(new URL(specifier, file).href);
     }
   };

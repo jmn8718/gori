@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseKeyRing, generateKey, CredentialUnavailableError } from '../src/crypto.js';
+import {
+  parseKeyRing,
+  generateKey,
+  CredentialUnavailableError,
+} from '../src/crypto.js';
 
 const [a, b] = [generateKey(), generateKey()];
 const aad = 'gori:provider_credentials:v1:w:naver';
@@ -23,37 +27,62 @@ test('decrypts with a secondary key', async () => {
 test('wrong AAD fails', async () => {
   const ring = await parseKeyRing(`k1:${a}`);
   const result = await ring.encrypt('x', aad);
-  await assert.rejects(ring.decrypt(result, 'other'), { name: 'CredentialUnavailableError' });
+  await assert.rejects(ring.decrypt(result, 'other'), {
+    name: 'CredentialUnavailableError',
+  });
 });
 
 test('unknown key id fails', async () => {
   const ring = await parseKeyRing(`k1:${a}`);
   const result = await ring.encrypt('x', aad);
-  await assert.rejects(ring.decrypt({ ...result, keyId: 'gone' }, aad), error => {
-    assert.ok(error instanceof CredentialUnavailableError);
-    assert.equal(error.keyId, 'gone');
-    return true;
-  });
+  await assert.rejects(
+    ring.decrypt({ ...result, keyId: 'gone' }, aad),
+    (error) => {
+      assert.ok(error instanceof CredentialUnavailableError);
+      assert.equal(error.keyId, 'gone');
+      return true;
+    },
+  );
 });
 
 test('tampered ciphertext fails', async () => {
   const ring = await parseKeyRing(`k1:${a}`);
   const { keyId, ciphertext } = await ring.encrypt('x', aad);
   const index = 20;
-  const flipped = ciphertext.slice(0, index) + (ciphertext[index] === 'A' ? 'B' : 'A') + ciphertext.slice(index + 1);
-  await assert.rejects(ring.decrypt({ keyId, ciphertext: flipped }, aad), { name: 'CredentialUnavailableError' });
+  const flipped =
+    ciphertext.slice(0, index) +
+    (ciphertext[index] === 'A' ? 'B' : 'A') +
+    ciphertext.slice(index + 1);
+  await assert.rejects(ring.decrypt({ keyId, ciphertext: flipped }, aad), {
+    name: 'CredentialUnavailableError',
+  });
 });
 
 test('same plaintext yields different ciphertext', async () => {
   const ring = await parseKeyRing(`k1:${a}`);
-  assert.notEqual((await ring.encrypt('x', aad)).ciphertext, (await ring.encrypt('x', aad)).ciphertext);
+  assert.notEqual(
+    (await ring.encrypt('x', aad)).ciphertext,
+    (await ring.encrypt('x', aad)).ciphertext,
+  );
 });
 
 test('rejects malformed specs without echoing key material', async () => {
-  for (const spec of ['', 'k1', 'k1:short', `bad id!:${a}`, `k1:${a},k1:${b}`, 'k1:not base64!']) {
-    await assert.rejects(parseKeyRing(spec), error => {
+  for (const spec of [
+    '',
+    'k1',
+    'k1:short',
+    `bad id!:${a}`,
+    `k1:${a},k1:${b}`,
+    'k1:not base64!',
+  ]) {
+    await assert.rejects(parseKeyRing(spec), (error) => {
       assert.ok(error instanceof TypeError, spec);
-      assert.ok(!error.message.includes(a) && !error.message.includes(b) && !error.message.includes('short'), error.message);
+      assert.ok(
+        !error.message.includes(a) &&
+          !error.message.includes(b) &&
+          !error.message.includes('short'),
+        error.message,
+      );
       return true;
     });
   }

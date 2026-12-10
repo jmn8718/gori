@@ -7,10 +7,17 @@ npm ci                       # install workspace links from the lockfile
 npm run dev                  # Node server with --watch, loads .env
 npm test                     # all workspace test suites (node --test)
 npm run check                # syntax check every entry point
+npm run lint                 # ESLint across every workspace
+npm run format               # rewrite JS files with Prettier
+npm run format:check         # report unformatted files without changing them
 npm test --workspace=@gorihq/storage
 ```
 
-No build step, bundler, formatter, or linter is configured. Use ES modules, two-space indentation, and descriptive names.
+No build step or bundler. Prettier formats every `.js` and `.mjs` file (`.prettierrc.json`: single quotes, two-space indentation, 80 columns) and ESLint (`eslint.config.js`) checks them; both are root dev dependencies, and CI fails on any lint error or unformatted file. ESLint also rejects `node:*` and `pg` imports in `packages/core/src`, `packages/integrations/src`, `apps/worker/src`, the storage modules the Worker loads and `gori.config.js`. Vendored files in `apps/dashboard/public/vendor/` are left alone. Use ES modules and descriptive names.
+
+`npm ci` (or `npm install`) also points git at `.githooks/`, whose pre-commit hook runs Prettier and ESLint on the staged `.js` and `.mjs` files and blocks the commit if either fails. It checks the working-tree copy of each staged file. The hook is a convenience: `git commit --no-verify` skips it, and CI's `lint` job is the check that counts.
+
+The one-time reformat is listed in `.git-blame-ignore-revs`. To skip it in `git blame`, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once; GitHub's blame view skips it already.
 
 ## Layout
 
@@ -84,7 +91,7 @@ export default {
 
 ## Adding a migration
 
-1. Create the next numbered file in `packages/storage/migrations/` after `0001_initial.sql` (the whole 1.0.0 schema), for example `0002_connections.sql`. Files are applied in sorted name order.
+1. Create the next numbered file in `packages/storage/migrations/` after the last one (`0001_initial.sql` is the whole 1.0.0 schema, `0002_connection_integration.sql` the latest), for example `0003_connections.sql`. Files are applied in sorted name order.
 2. Write dialect-neutral SQL. If one dialect genuinely needs different SQL, add a same-named file under `migrations/<dialect>/`; the loader prefers it for that dialect only.
 3. Never edit a file that has been applied anywhere. Checksums are verified at every open and a change aborts startup.
 4. Run the storage suite. The SQLite tests apply the real file; set `GORI_TEST_POSTGRES_URL` to exercise PostgreSQL. For D1, run `npx wrangler d1 migrations apply DB --local`.

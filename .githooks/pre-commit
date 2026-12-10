@@ -1,0 +1,9 @@
+#!/bin/sh
+# Blocks a commit whose staged JS is unformatted or has lint errors. CI runs the same checks on every pull request.
+# shortcut: checks the working-tree copy of each staged file, so a partly staged file is judged by its unstaged edits too.
+files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.js' '*.mjs')
+[ -z "$files" ] && exit 0
+echo "$files" | xargs npx --no-install prettier --check --ignore-unknown || {
+  echo "pre-commit: run 'npm run format', stage the result and commit again." >&2; exit 1; }
+echo "$files" | xargs npx --no-install eslint --no-warn-ignored || {
+  echo "pre-commit: fix the lint errors above and commit again." >&2; exit 1; }
