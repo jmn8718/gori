@@ -60,6 +60,7 @@ import {
   startAuthorization,
 } from '../oauth/flow.js';
 import { DASHBOARD_PATH } from '../dashboard.js';
+import { availableTriggers, triggerView } from '../triggers.js';
 import {
   MCP_AUTH,
   McpServerError,
@@ -80,6 +81,8 @@ import {
   generateWebhookSecret,
   parseWebhookInput,
 } from '../webhooks.js';
+
+const INVITE_DAILY_LIMIT = 50;
 
 // The admin business layer: validation, authorization, orchestration and pagination. It knows nothing about HTTP.
 // Every method takes the principal first and authorizes before touching anything. A member principal reaches only the
@@ -1610,6 +1613,53 @@ export function createAdminService({
       return subscription;
     },
 
+    // Every trigger instance of the workspace, for every end user (#13), with the triggers it may use.
+    async listTriggers(principal, workspaceId) {
+      await allow(principal, 'trigger.read', workspaceId);
+      const workspace = await requireWorkspace(workspaceId);
+      const instances = await translating(() =>
+        store.listTriggerInstances(workspace.id),
+      );
+      return {
+        triggers: availableTriggers(
+          await allowedIntegrations(store, workspace.id),
+        ),
+        instances: instances.map(triggerView),
+      };
+    },
+
+    // Body: { enabled }. Enabling takes a new baseline; a disable made here has the reason `disabled_by_user`.
+    async setTriggerStatus(principal, workspaceId, instanceId, input) {
+      await allow(principal, 'trigger.set', workspaceId);
+      const workspace = await requireWorkspace(workspaceId);
+      const { enabled, ...rest } = input ?? {};
+      if (typeof enabled !== 'boolean' || Object.keys(rest).length > 0)
+        throw new AdminError('invalid_input', 'enabled must be true or false');
+      const found =
+        typeof instanceId === 'string' &&
+        (await translating(() =>
+          store.getTriggerInstance(workspace.id, instanceId),
+        ));
+      if (!found)
+        throw new AdminError(
+          'trigger_instance_not_found',
+          'Trigger instance not found',
+        );
+      await translating(() =>
+        audit(principal).setTriggerInstanceStatus(
+          workspace.id,
+          found.id,
+          enabled ? 'enabled' : 'disabled',
+          enabled ? null : 'disabled_by_user',
+        ),
+      );
+      return triggerView(
+        await translating(() =>
+          store.getTriggerInstance(workspace.id, found.id),
+        ),
+      );
+    },
+
     // Body: `url`, `events`, optional `enabled` (default true, or the current value on an update).
     async setWebhook(principal, workspaceId, input) {
       await allow(principal, 'webhook.set', workspaceId);
@@ -1784,6 +1834,20 @@ export function createAdminService({
       const workspace = await requireWorkspace(workspaceId);
       requirePublicUrl();
       await requireMemberRoom(workspace, email);
+      // Each invite sends an email from the operator's address, so a member's are counted per workspace and (UTC) day, in the table
+      // that counts sign-in requests. The operator's are not.
+      if (
+        principal.kind === 'member' &&
+        (await store.noteSignInRequest(
+          `invite:${workspace.id}`,
+          new Date().toISOString().slice(0, 10),
+        )) > INVITE_DAILY_LIMIT
+      )
+        throw new AdminError(
+          'invite_limit_reached',
+          'This workspace has sent its invites for today',
+          429,
+        );
       const { id, token, expires_at } = await translating(() =>
         audit(principal).createInvite(workspace.id, email, { name }),
       );

@@ -11,6 +11,7 @@ import { addingMember, letsSignIn, memberAccount } from '../plugins.js';
 const SIGN_IN_WINDOW = 15 * 60 * 1000;
 const SIGN_IN_LIMIT = 5;
 const SIGN_IN_DAILY_LIMIT = 20;
+const SIGN_IN_ADDRESS_LIMIT = 20;
 
 const json = (data, status, headers) =>
   Response.json(data, {
@@ -19,8 +20,23 @@ const json = (data, status, headers) =>
   });
 
 // Sends a code only to a member of some workspace, an email with an open invite, or one a plugin lets in (plugins.js `signIn`), at
-// most 5 requests per 15 minutes and 20 per (UTC) day. Unknown emails are checked first and write nothing.
-async function sendSignInCode({ env, store, mailer, log }, email, lang) {
+// most 5 requests per 15 minutes and 20 per (UTC) day per email, and 20 per 15 minutes per client address (counted first, for every
+// request, under the key `ip:<address>`). While an email's code is still live no new one is sent, so a stranger cannot replace it
+// or burn the email's limits. Unknown emails write nothing but the address count.
+async function sendSignInCode(
+  { env, store, mailer, log, clientAddress },
+  email,
+  lang,
+) {
+  const quarter = new Date(
+    Math.floor(Date.now() / SIGN_IN_WINDOW) * SIGN_IN_WINDOW,
+  ).toISOString();
+  if (
+    clientAddress &&
+    (await store.noteSignInRequest(`ip:${clientAddress}`, quarter)) >
+      SIGN_IN_ADDRESS_LIMIT
+  )
+    return;
   const user = await store.findUser(email);
   const member = user && (await store.listUserWorkspaces(user.id)).length > 0;
   if (
@@ -29,19 +45,24 @@ async function sendSignInCode({ env, store, mailer, log }, email, lang) {
     !(await letsSignIn(email, store))
   )
     return;
-  const quarter = new Date(
-    Math.floor(Date.now() / SIGN_IN_WINDOW) * SIGN_IN_WINDOW,
-  ).toISOString();
+  if (await store.currentSignInCode(email)) return;
   const recent = await store.noteSignInRequest(email, quarter);
   const today = await store.noteSignInRequest(
     email,
     new Date().toISOString().slice(0, 10),
   );
   if (recent > SIGN_IN_LIMIT || today > SIGN_IN_DAILY_LIMIT) return;
-  const { code } = await store.createSignInCode(email);
-  if (mailer.enabled)
-    await mailer.send({ to: email, ...signInCodeMessage({ code, lang }) });
-  else if (isDevelopment(env)) log(`sign_in_code email=${email} code=${code}`);
+  const created = await store.createSignInCodeIfNone(email);
+  if (!created) return;
+  const { code } = created;
+  if (mailer.enabled) {
+    // A code nobody received must not block the next request for its lifetime.
+    const sent = await mailer
+      .send({ to: email, ...signInCodeMessage({ code, lang }) })
+      .catch(() => false);
+    if (!sent) await store.discardSignInCode(email, code);
+  } else if (isDevelopment(env))
+    log(`sign_in_code email=${email} code=${code}`);
 }
 
 export function requestSignIn(context) {

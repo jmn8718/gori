@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createStore } from '../src/index.js';
+import { emailOf, ensureUser } from '@gorihq/storage/helpers';
 import { loadMigrations } from '../src/migrations.js';
 import { openSqliteStore } from '../src/sqlite.js';
 import { openPostgresStore } from '../src/postgres.js';
@@ -77,6 +78,22 @@ test('SQLite applies extension migrations after core, once, and serves extension
     loadMigrations(undefined, migrations).map((m) => m.name),
   );
   assert.equal(names.at(-1), 'ext_0001_notes.sql');
+});
+
+test('an extension reuses the store helpers and gets the user the store made', async (t) => {
+  const store = openSqliteStore(join(tempDir(t), 'gori.sqlite'), {
+    extend: (db) => ({
+      userFor: (email) => ensureUser(db, emailOf(email)),
+    }),
+  });
+  t.after(() => store.close());
+  const workspace = await store.createWorkspace('A');
+  const { user } = await store.addMember(workspace.id, 'Ada@Example.com', {
+    addedBy: 'operator',
+  });
+  assert.deepEqual(await store.userFor(' ADA@example.com '), user);
+  assert.equal(user.email, 'ada@example.com');
+  assert.throws(() => emailOf(''), /non-empty string/);
 });
 
 test('an extension cannot replace a store method', () => {

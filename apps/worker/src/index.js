@@ -20,11 +20,8 @@ import { createAdmin } from '@gorihq/storage/admin';
 import { runBackgroundTasks } from '@gorihq/core/background';
 import { useIntegrations } from '@gorihq/core/catalog';
 import { storeOptions } from '@gorihq/core/plugins';
-import config from '../../../gori.config.js';
+import repositoryConfig from '../../../gori.config.js';
 import { createAssetsDashboard } from './dashboard.js';
-
-// Installed once per isolate, before setup checks GORI_RATE_LIMITS against the integrations' providers.
-useIntegrations(config);
 
 const setups = new WeakMap();
 
@@ -52,7 +49,7 @@ async function setup(env) {
 
 // The store is built per request: createD1Store opens a primary-first D1 session, and a session must not outlive its
 // request, or a later read could come from a lagging replica (a revoked key would still authenticate there).
-function appFor(env, { keyRing }, plugins) {
+function appFor(env, { keyRing }, plugins, config) {
   const store = createD1Store(env.DB, {
     keyRing,
     extend: storeOptions(plugins).extend,
@@ -97,12 +94,15 @@ function ready(env) {
 
 // The Worker for a list of plugins (core plugins.js); core's is the default export, with none. A plugin's screens are served from
 // the same Static Assets (its deployment puts them in the assets directory, for example at cloud/ for /admin/cloud/).
-export function createWorker({ plugins = [] } = {}) {
+// `config` is the startup config (the shape of gori.config.js); the repository's file when omitted.
+export function createWorker({ plugins = [], config = repositoryConfig } = {}) {
+  // Installed when the Worker is made, before setup checks GORI_RATE_LIMITS against the integrations' providers.
+  useIntegrations(config);
   return {
     async fetch(request, env, ctx) {
       let app;
       try {
-        app = appFor(env, await ready(env), plugins);
+        app = appFor(env, await ready(env), plugins, config);
       } catch (error) {
         // Setup errors name the variable, never its value.
         console.error(`worker_setup_failed: ${error.message}`);
@@ -124,7 +124,11 @@ export function createWorker({ plugins = [] } = {}) {
         }
       }
       try {
-        return await app.handle(request, ctx);
+        return await app.handle(request, {
+          waitUntil: (promise) => ctx.waitUntil(promise),
+          // Set by Cloudflare itself; a client cannot override it.
+          clientAddress: request.headers.get('cf-connecting-ip') || 'unknown',
+        });
       } catch (error) {
         // The error name only: messages can carry provider or database detail.
         console.error(`worker_request_failed error=${error?.name ?? 'Error'}`);
@@ -138,7 +142,7 @@ export function createWorker({ plugins = [] } = {}) {
       if (!env.DB) return;
       let store;
       try {
-        ({ store } = appFor(env, await ready(env), plugins));
+        ({ store } = appFor(env, await ready(env), plugins, config));
       } catch (error) {
         // Setup errors name the variable, never its value.
         console.error(`background_failed: ${error.message}`);

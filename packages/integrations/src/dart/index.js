@@ -2,6 +2,7 @@
 // use it, so each workspace enters its own.
 import { int, list, object, output, str } from '../schema.js';
 import { parseDartInput, runDart } from './api.js';
+import { newDisclosures } from './trigger.js';
 
 const corp = {
   type: 'string',
@@ -263,4 +264,5 @@ export default {
       '임원·주요주주 소유보고',
     ),
   ],
+  triggers: [newDisclosures],
 };

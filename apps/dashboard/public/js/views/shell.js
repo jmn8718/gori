@@ -40,6 +40,7 @@ const TAB_ICONS = {
   integrations: 'plug',
   keys: 'key-round',
   webhook: 'send',
+  triggers: 'bell',
   members: 'user',
   activity: 'activity',
   approvals: 'shield-check',

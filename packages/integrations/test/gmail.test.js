@@ -10,21 +10,20 @@ import {
 const b64 = (text) => Buffer.from(text, 'utf8').toString('base64url');
 const header = (name, value) => ({ name, value });
 
-test('parseGmailInput validates, defaults and strips the connection name', () => {
+test('parseGmailInput validates and defaults', () => {
   assert.deepEqual(
     parseGmailInput('gmail.search_messages', {
       query: ' from:a ',
-      connection: 'work',
     }),
-    { input: { query: 'from:a', max_results: 10 }, connection: 'work' },
+    { input: { query: 'from:a', max_results: 10 } },
   );
   assert.deepEqual(
     parseGmailInput('gmail.search_messages', { query: 'x', max_results: 25 }),
-    { input: { query: 'x', max_results: 25 }, connection: undefined },
+    { input: { query: 'x', max_results: 25 } },
   );
   assert.deepEqual(
     parseGmailInput('gmail.get_message', { id: 'abc_DEF-123' }),
-    { input: { id: 'abc_DEF-123' }, connection: undefined },
+    { input: { id: 'abc_DEF-123' } },
   );
   for (const bad of [
     null,
@@ -35,9 +34,7 @@ test('parseGmailInput validates, defaults and strips the connection name', () =>
     { query: 'x', max_results: 0 },
     { query: 'x', max_results: 1.5 },
     { query: 'x', extra: 1 },
-    { query: 'x', connection: '' },
-    { query: 'x', connection: 'c'.repeat(101) },
-    { query: 'x', connection: 5 },
+    { query: 'x', connection: 'work' },
   ]) {
     assert.equal(
       parseGmailInput('gmail.search_messages', bad),
@@ -277,6 +274,34 @@ test('provider failures map to stable errors and never carry the provider body',
   );
 });
 
+test('a deleted message is 404 no_data on get and is left out of a search', async () => {
+  const gone = () => new Response('SECRET-BODY', { status: 404 });
+  assert.deepEqual(
+    await runGmail(
+      'gmail.get_message',
+      { id: 'm1' },
+      'tok',
+      scriptedFetcher(gone),
+    ),
+    { status: 404, error: 'no_data', providerAttempts: 1 },
+  );
+  const result = await runGmail(
+    'gmail.search_messages',
+    { query: 'x', max_results: 5 },
+    'tok',
+    scriptedFetcher(
+      () => jsonResponse({ messages: [{ id: 'm1' }, { id: 'm2' }] }),
+      gone,
+      () => jsonResponse({ id: 'm2', threadId: 't2' }),
+    ),
+  );
+  assert.equal(result.status, 200);
+  assert.deepEqual(
+    result.data.messages.map((message) => message.id),
+    ['m2'],
+  );
+});
+
 test('a message without headers still matches the declared output schema (MCP clients validate it)', async () => {
   const { tools } = await import('@gorihq/core/tools');
   const bare = {
@@ -349,9 +374,7 @@ test('send_email posts a base64url MIME message with the headers and a UTF-8 bod
     body: '본문 line',
     thread_id: 't1',
     in_reply_to: '<m1@x.com>',
-    connection: 'work',
   });
-  assert.equal(parsed.connection, 'work');
   const fetcher = scriptedFetcher(() =>
     jsonResponse({ id: 'm9', threadId: 't1', labelIds: ['SENT'] }),
   );

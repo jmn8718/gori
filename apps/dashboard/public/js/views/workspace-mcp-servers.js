@@ -42,7 +42,7 @@ export function openServerForm(ctx, workspace, server) {
   });
   const url = input('url', {
     type: 'url',
-    maxlength: '2000',
+    maxlength: '1000',
     placeholder: 'https://mcp.example.com/mcp',
     value: server?.url ?? '',
     required: true,
@@ -61,7 +61,7 @@ export function openServerForm(ctx, workspace, server) {
       ),
     ),
   );
-  const apiKey = input('api_key', { type: 'password', maxlength: '4000' });
+  const apiKey = input('api_key', { type: 'password', maxlength: '2000' });
   const headerName = input('header_name', {
     maxlength: '100',
     value: server?.header_name ?? 'Authorization',

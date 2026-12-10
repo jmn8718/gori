@@ -45,7 +45,7 @@ async function setup(
   const call = async (
     method,
     path,
-    { body, cookie, origin = ORIGIN, type = 'application/json' } = {},
+    { body, cookie, origin = ORIGIN, type = 'application/json', address } = {},
   ) => {
     const headers = {};
     if (method !== 'GET') {
@@ -59,7 +59,7 @@ async function setup(
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       }),
-      { waitUntil: (promise) => pending.push(promise) },
+      { waitUntil: (promise) => pending.push(promise), clientAddress: address },
     );
     await Promise.all(pending.splice(0));
     return response;
@@ -83,7 +83,7 @@ async function setup(
       side.close();
     }
   };
-  const codeIn = (mail) => /\b(\d{6})\b/.exec(mail.Text)?.[1];
+  const codeIn = (mail) => /\b(\d{8})\b/.exec(mail.Text)?.[1];
   // Requests a code for the email and signs in with it; returns the cookie pair.
   const signIn = async (email) => {
     const before = sent.length;
@@ -122,7 +122,7 @@ test('sign-in sends a code to members and invited emails only, and always answer
   assert.deepEqual([member.status, await member.json()], [202, { sent: true }]);
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0].To, [{ Email: 'member@x.test' }]);
-  assert.match(codeIn(sent[0]), /^\d{6}$/);
+  assert.match(codeIn(sent[0]), /^\d{8}$/);
 
   assert.equal(
     (await call('POST', 'sign-in', { body: { email: 'invited@x.test' } }))
@@ -134,15 +134,58 @@ test('sign-in sends a code to members and invited emails only, and always answer
 });
 
 test('the sixth sign-in request in 15 minutes answers 202 and sends nothing', async (t) => {
-  const { store, sent, call } = await setup(t);
+  const { store, sent, call, exec } = await setup(t);
   const w = await store.createWorkspace('Acme');
   await store.addMember(w.id, 'm@x.test', { addedBy: 'admin-key' });
-  for (let i = 0; i < 6; i += 1)
+  for (let i = 0; i < 6; i += 1) {
     assert.equal(
       (await call('POST', 'sign-in', { body: { email: 'm@x.test' } })).status,
       202,
     );
+    exec('DELETE FROM sign_in_codes'); // as if each code were used or expired
+  }
   assert.equal(sent.length, 5);
+});
+
+test('a request while a live code exists answers 202 and neither sends nor replaces it', async (t) => {
+  const { store, sent, call } = await setup(t);
+  const w = await store.createWorkspace('Acme');
+  await store.addMember(w.id, 'm@x.test', { addedBy: 'admin-key' });
+  const first = await call('POST', 'sign-in', { body: { email: 'm@x.test' } });
+  const again = await call('POST', 'sign-in', { body: { email: 'm@x.test' } });
+  assert.deepEqual(
+    [first.status, again.status, await again.json()],
+    [202, 202, { sent: true }],
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(
+    (await store.currentSignInCode('m@x.test')).code,
+    sent[0].Text.match(/\b(\d{8})\b/)[1],
+  );
+});
+
+test('one client address is limited to 20 sign-in requests in 15 minutes, whatever the emails', async (t) => {
+  const { store, sent, call } = await setup(t);
+  const w = await store.createWorkspace('Acme');
+  for (let i = 0; i < 22; i += 1)
+    await store.addMember(w.id, `m${i}@x.test`, { addedBy: 'admin-key' });
+  for (let i = 0; i < 22; i += 1)
+    assert.equal(
+      (
+        await call('POST', 'sign-in', {
+          body: { email: `m${i}@x.test` },
+          address: '203.0.113.7',
+        })
+      ).status,
+      202,
+    );
+  assert.equal(sent.length, 20);
+  // Another address is not affected.
+  await call('POST', 'sign-in', {
+    body: { email: 'm21@x.test' },
+    address: '203.0.113.8',
+  });
+  assert.equal(sent.length, 21);
 });
 
 test('the 21st sign-in request in a day answers 202 and sends nothing', async (t) => {
@@ -150,7 +193,7 @@ test('the 21st sign-in request in a day answers 202 and sends nothing', async (t
     apis: ['Date'],
     now: Date.parse('2026-12-04T00:00:00.000Z'),
   });
-  const { store, sent, call } = await setup(t);
+  const { store, sent, call, exec } = await setup(t);
   const w = await store.createWorkspace('Acme');
   await store.addMember(w.id, 'm@x.test', { addedBy: 'admin-key' });
   // One request every 16 minutes stays under the 15-minute limit; all 21 fall on the same day.
@@ -159,6 +202,7 @@ test('the 21st sign-in request in a day answers 202 and sends nothing', async (t
       (await call('POST', 'sign-in', { body: { email: 'm@x.test' } })).status,
       202,
     );
+    exec('DELETE FROM sign_in_codes');
     t.mock.timers.tick(16 * 60 * 1000);
   }
   assert.equal(sent.length, 20);
@@ -282,7 +326,7 @@ test('a wrong code is invalid_code, and after 5 wrong tries the right code is to
   await store.addMember(w.id, 'm@x.test', { addedBy: 'admin-key' });
   await call('POST', 'sign-in', { body: { email: 'm@x.test' } });
   const code = codeIn(sent[0]);
-  const wrong = code === '000000' ? '111111' : '000000';
+  const wrong = code === '00000000' ? '11111111' : '00000000';
   for (let i = 0; i < 5; i += 1) {
     const response = await call('POST', 'sign-in/verify', {
       body: { email: 'm@x.test', code: wrong },
@@ -535,6 +579,27 @@ test('a failed send logs one safe line and still answers 202', async (t) => {
   await Promise.all(pending);
   assert.equal(response.status, 202);
   assert.deepEqual(logs, ['email_failed provider=mailpit status=500']);
+  // The undelivered code is gone, so the next request can issue and send a new one.
+  assert.equal(await store.currentSignInCode('m@x.test'), null);
+});
+
+test('two simultaneous sign-in requests create one code and send one email', async (t) => {
+  const { store, sent, call } = await setup(t);
+  const w = await store.createWorkspace('Acme');
+  await store.addMember(w.id, 'm@x.test', { addedBy: 'admin-key' });
+  const both = await Promise.all([
+    call('POST', 'sign-in', { body: { email: 'm@x.test' } }),
+    call('POST', 'sign-in', { body: { email: 'm@x.test' } }),
+  ]);
+  assert.deepEqual(
+    both.map((r) => r.status),
+    [202, 202],
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(
+    (await store.currentSignInCode('m@x.test')).code,
+    sent[0].Text.match(/\b(\d{8})\b/)[1],
+  );
 });
 
 test('without GORI_PUBLIC_URL or without a store, /v1/dashboard/me is 404', async (t) => {

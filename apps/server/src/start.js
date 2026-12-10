@@ -13,13 +13,18 @@ import {
   legacyCredentialVariables,
 } from '@gorihq/core/config';
 import { runBackgroundTasks } from '@gorihq/core/background';
+import { useIntegrations } from '@gorihq/core/catalog';
 import { storeOptions } from '@gorihq/core/plugins';
 import { createHandler } from './handler.js';
 import { startBackgroundJob } from './background.js';
+import { clientAddress } from './client-address.js';
 
 // Runs the Node server: config checks, storage, the handler, the background job and the HTTP listener. Core's index.js passes
-// nothing; a deployment built on core (the cloud's) passes its `plugins` and the `dashboards` static handlers that serve their screens.
-export async function startServer({ plugins = [], dashboards } = {}) {
+// nothing; a deployment built on core (the cloud's) passes its `plugins` and the `dashboards` static handlers that serve their screens,
+// and may pass its own startup `config` (the shape of gori.config.js) in place of the repository's file.
+export async function startServer({ plugins = [], dashboards, config } = {}) {
+  // Before the checks: GORI_RATE_LIMITS is checked against the config's integrations.
+  if (config) useIntegrations(config);
   // Fail fast, naming the variable (never its value), before any port is opened.
   checkApiKeyConfig(process.env);
   checkAdminConfig(process.env);
@@ -54,6 +59,7 @@ export async function startServer({ plugins = [], dashboards } = {}) {
     store: storage,
     plugins,
     dashboards,
+    config,
   });
   // The background job, every minute as on the Worker: webhook deliveries, approval expiry, and the daily cleanups and retention.
   const stopBackground = startBackgroundJob(() =>
@@ -62,6 +68,8 @@ export async function startServer({ plugins = [], dashboards } = {}) {
       env: process.env,
       info: console.log,
       plugins,
+      // Under the 60 s interval, so a long backlog drains in one run without the next tick being skipped.
+      webhookBudgetMs: 45000,
     }),
   );
 
@@ -116,10 +124,16 @@ export async function startServer({ plugins = [], dashboards } = {}) {
           ? { body: Buffer.concat(chunks) }
           : {}),
       });
-      const response = await handle(request);
+      const response = await handle(request, {
+        clientAddress: clientAddress(req, process.env),
+      });
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
-    } catch {
+    } catch (error) {
+      // The error name only, as on the Worker: messages can carry provider or database detail.
+      console.error(`server_request_failed error=${error?.name ?? 'Error'}`);
+      // The response had started (the body read failed): a second writeHead would throw, so drop the connection.
+      if (res.headersSent) return res.destroy();
       res.writeHead(500, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: 'internal_error' }));
     }

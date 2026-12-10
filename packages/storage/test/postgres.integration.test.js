@@ -180,18 +180,18 @@ test(
         ],
         [1, 2],
       );
-      const locked = await store.createSignInCode('m@x.com');
+      const locked = await store.createSignInCodeIfNone('m@x.com');
       for (let n = 0; n < 5; n += 1)
         await store.verifySignInCode(
           'm@x.com',
-          locked.code === '000000' ? '111111' : '000000',
+          locked.code === '00000000' ? '11111111' : '00000000',
         );
       assert.equal(
         await store.currentSignInCode('m@x.com'),
         null,
         'a locked code is not shown',
       );
-      const { code } = await store.createSignInCode('m@x.com');
+      const { code } = await store.createSignInCodeIfNone('m@x.com');
       assert.equal((await store.currentSignInCode('m@x.com')).code, code);
       assert.equal(await store.verifySignInCode('m@x.com', code), true);
       assert.equal(await store.verifySignInCode('m@x.com', code), false);
@@ -585,6 +585,78 @@ test(
       );
     } finally {
       await store?.close();
+      await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await admin.end();
+    }
+  },
+);
+
+test(
+  'live PostgreSQL: trigger instances are created, claimed once, polled, disabled once, and deleted with their workspace',
+  {
+    skip: !process.env.GORI_TEST_POSTGRES_URL,
+  },
+  async () => {
+    const { default: pg } = await import('pg');
+    const connectionString = process.env.GORI_TEST_POSTGRES_URL;
+    const schema = `gori_test_${crypto.randomUUID().replaceAll('-', '')}`;
+    const admin = new pg.Pool({ connectionString });
+    let store;
+    let inspector;
+    try {
+      await admin.query(`CREATE SCHEMA ${schema}`);
+      const config = { connectionString, options: `-c search_path=${schema}` };
+      store = await openPostgresStore(config);
+      const w = await store.createWorkspace('Triggers');
+      const made = await store.createTriggerInstance({
+        workspaceId: w.id,
+        userId: 'u1',
+        triggerId: 'dart.new_disclosures',
+        credentialId: 'cred-1',
+        config: { corp_codes: ['00126380'] },
+        intervalMinutes: 15,
+      });
+      assert.deepEqual(made.config, { corp_codes: ['00126380'] });
+      const at = Date.now() + 1000;
+      const claim = () =>
+        store.claimDueTriggerInstances({
+          nowIso: new Date(at).toISOString(),
+          untilIso: new Date(at + 300000).toISOString(),
+        });
+      const claims = await Promise.all([claim(), claim()]);
+      assert.equal(claims.flat().length, 1);
+      const next = new Date(at + 900000).toISOString();
+      await store.recordTriggerPoll(made.id, {
+        cursor: '20261210000100',
+        nextPollAt: next,
+      });
+      const polled = await store.getTriggerInstance(w.id, made.id);
+      assert.equal(polled.cursor, '20261210000100');
+      assert.equal(polled.next_poll_at, next);
+      assert.equal(polled.interval_minutes, 15);
+      assert.equal(
+        await store.setTriggerInstanceStatus(w.id, made.id, 'disabled', 'x'),
+        true,
+      );
+      assert.equal(
+        await store.setTriggerInstanceStatus(w.id, made.id, 'disabled', 'x'),
+        false,
+      );
+      await assert.rejects(
+        store.createTriggerInstance({
+          workspaceId: 'missing',
+          triggerId: 'dart.new_disclosures',
+          credentialId: 'cred-1',
+          config: {},
+          intervalMinutes: 15,
+        }),
+      );
+      inspector = new pg.Pool(config);
+      await inspector.query('DELETE FROM workspaces WHERE id = $1', [w.id]);
+      assert.deepEqual(await store.listTriggerInstances(w.id), []);
+    } finally {
+      await store?.close();
+      await inspector?.end();
       await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
       await admin.end();
     }

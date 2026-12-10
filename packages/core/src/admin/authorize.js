@@ -52,6 +52,8 @@ export const ADMIN_ACTIONS = Object.freeze([
   'webhook.delete',
   'webhook.rotate',
   'webhook.test',
+  'trigger.read',
+  'trigger.set',
 ]);
 
 // What a workspace member may do. Every one is about the member's own workspace except the two catalog reads.
@@ -91,6 +93,8 @@ export const MEMBER_ACTIONS = Object.freeze([
   'webhook.delete',
   'webhook.rotate',
   'webhook.test',
+  'trigger.read',
+  'trigger.set',
 ]);
 const CATALOG_ACTIONS = ['provider.read', 'oauth_provider.read'];
 

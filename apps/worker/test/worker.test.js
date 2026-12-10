@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker from '../src/index.js';
+import worker, { createWorker } from '../src/index.js';
+import builtIn from '@gorihq/integrations';
 import { generateKey } from '@gorihq/storage/crypto';
 import { tools } from '@gorihq/core/catalog';
 import { d1Binding } from '../../../packages/storage/test/d1-double.js';
@@ -21,6 +22,39 @@ test('Worker adapter resolves the shared core and passes environment bindings', 
     (await response.json()).tools.length,
     tools.length,
     'gori.config.js is bundled: every built-in tool, all public',
+  );
+});
+
+test('createWorker takes a startup config in place of gori.config.js', async () => {
+  const key = 'operator-key-that-is-long-enough-0000';
+  const env = () => ({
+    GORI_API_KEY: key,
+    DB: enabledDb(),
+    GORI_ENCRYPTION_KEYS: `k1:${generateKey()}`,
+  });
+  const providers = async (target) =>
+    [
+      ...new Set(
+        (
+          await (
+            await target.fetch(
+              new Request('https://gori.test/v1/tools', {
+                headers: { authorization: `Bearer ${key}` },
+              }),
+              env(),
+            )
+          ).json()
+        ).tools.map((tool) => tool.provider),
+      ),
+    ].sort();
+  const dart = builtIn.find((integration) => integration.id === 'dart');
+  const own = createWorker({ config: { integrations: [dart] } });
+  assert.deepEqual(await providers(own), ['dart']);
+  // Core's own Worker still answers from the repository's file.
+  assert.ok((await providers(worker)).length > 1);
+  assert.throws(
+    () => createWorker({ config: { integrations: [dart], extra: 1 } }),
+    /unknown key extra/,
   );
 });
 

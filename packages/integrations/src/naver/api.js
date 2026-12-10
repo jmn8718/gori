@@ -21,33 +21,20 @@ const isObject = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const str = (value) => (typeof value === 'string' && value ? value : null);
 
-// Validates a Naver tool call's input. Returns { input, connection } (input without the `connection` name) or null when invalid.
+// Validates a Naver tool call's input. Returns { input } or null when invalid (core splits off `connection` first, so one here is an unknown key).
 export function parseNaverInput(toolId, input) {
   if (
     !isObject(input) ||
     (toolId !== 'naver.get_profile' && toolId !== 'naver.create_calendar_event')
   )
     return null;
-  const { connection, ...rest } = input;
-  if (
-    connection !== undefined &&
-    (typeof connection !== 'string' ||
-      !connection.trim() ||
-      connection.length > 100)
-  )
-    return null;
   const parsed =
     toolId === 'naver.get_profile'
-      ? Object.keys(rest).length > 0
+      ? Object.keys(input).length > 0
         ? null
         : {}
-      : parseEvent(rest);
-  return parsed
-    ? {
-        input: parsed,
-        connection: connection === undefined ? undefined : connection.trim(),
-      }
-    : null;
+      : parseEvent(input);
+  return parsed ? { input: parsed } : null;
 }
 
 const text = (value, max) =>

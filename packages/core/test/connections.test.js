@@ -301,6 +301,26 @@ test('markRejected leaves a connection whose token changed since the call (refre
   assert.deepEqual(store.audit, []);
 });
 
+test('markRejected does not mark tokens another process saved after it read the row', async () => {
+  const store = fakeStore();
+  const { id } = await connect(store, { label: 'work' });
+  const read = store.getConnection;
+  store.getConnection = async (...args) => {
+    const row = await read(...args);
+    await store.saveRefreshedTokens('w1', id, row.token_version, {
+      accessToken: 'fresh',
+      refreshToken: 'fresh-refresh',
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    return row;
+  };
+  await resolver(store).markRejected(id, 'access-work');
+  store.getConnection = read;
+  const row = await store.getConnection('w1', id);
+  assert.deepEqual([row.status, row.tokens.accessToken], ['active', 'fresh']);
+  assert.deepEqual(store.audit, []);
+});
+
 test('an array of scopes needs every one', async () => {
   const store = fakeStore();
   await connect(store, { label: 'work', scopes: ['openid', 'email', GMAIL] });

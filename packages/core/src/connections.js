@@ -158,6 +158,7 @@ export function createConnectionResolver({
             connectionId,
             'needs_reauth',
             'token_rejected',
+            row.token_version,
           ))
         )
           return;

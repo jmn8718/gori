@@ -115,6 +115,8 @@ test('parseMcpUrl accepts public https URLs only', () => {
     'https://api.localhost',
     'https://printer.local',
     'https://db.internal',
+    'https://db.internal./mcp',
+    'https://intranet./',
     'https://127.0.0.1/mcp',
     'https://10.0.0.5',
     'https://2130706433/',
@@ -125,7 +127,7 @@ test('parseMcpUrl accepts public https URLs only', () => {
     'not a url',
     42,
     '',
-    `https://x.example/${'a'.repeat(2000)}`,
+    `https://x.example/${'a'.repeat(1000)}`,
   ]) {
     assert.throws(() => parseMcpUrl(bad), RangeError, String(bad));
   }
@@ -148,8 +150,19 @@ test('header, prefix and key rules', () => {
   assert.throws(() => parseHeaderPrefix('a\nb'), RangeError);
   assert.throws(() => parseHeaderPrefix('x'.repeat(51)), RangeError);
   assert.equal(parseApiKey(' k '), 'k');
-  for (const bad of ['', '  ', 'a\r\nInjected: 1', 'x'.repeat(4001), 5])
+  for (const bad of ['', '  ', 'a\r\nInjected: 1', 'x'.repeat(2001), 5])
     assert.throws(() => parseApiKey(bad), RangeError);
+  // The longest valid body fits the 4096-byte cap on admin and dashboard requests.
+  const longest = {
+    name: '한'.repeat(100),
+    url: parseMcpUrl(`https://x.example/${'a'.repeat(982)}`),
+    auth: 'api_key',
+    api_key: parseApiKey('k'.repeat(2000)),
+    header_name: parseHeaderName('H'.repeat(100)),
+    header_prefix: parseHeaderPrefix('p'.repeat(50)),
+  };
+  assert.equal(longest.url.length, 1000);
+  assert.ok(new TextEncoder().encode(JSON.stringify(longest)).length <= 4096);
   assert.equal(slugBase('Acme MCP!'), 'acmemcp');
   assert.equal(slugBase('한글'), 'server');
   assert.equal(slugBase('A'.repeat(30)), 'a'.repeat(20));

@@ -118,20 +118,11 @@ const WRITE_PARSERS = {
       : { id, add_label_ids, remove_label_ids },
 };
 
-// Validates a Gmail tool call's input. Returns { input, connection } (input without the `connection` name) or null when invalid.
+// Validates a Gmail tool call's input. Returns { input } or null when invalid (core splits off `connection` first, so one here is an unknown key).
 export function parseGmailInput(toolId, input) {
   if (!isObject(input)) return null;
-  const { connection, ...rest } = input;
-  if (
-    connection !== undefined &&
-    (typeof connection !== 'string' ||
-      !connection.trim() ||
-      connection.length > 100)
-  )
-    return null;
-  const named = connection === undefined ? undefined : connection.trim();
   if (toolId === 'gmail.search_messages') {
-    const { query, max_results = 10, ...extra } = rest;
+    const { query, max_results = 10, ...extra } = input;
     if (
       Object.keys(extra).length ||
       typeof query !== 'string' ||
@@ -141,21 +132,21 @@ export function parseGmailInput(toolId, input) {
       return null;
     if (!Number.isInteger(max_results) || max_results < 1 || max_results > 25)
       return null;
-    return { input: { query: query.trim(), max_results }, connection: named };
+    return { input: { query: query.trim(), max_results } };
   }
   if (toolId === 'gmail.get_message') {
-    const { id, ...extra } = rest;
+    const { id, ...extra } = input;
     if (
       Object.keys(extra).length ||
       typeof id !== 'string' ||
       !/^[A-Za-z0-9_-]{1,128}$/.test(id)
     )
       return null;
-    return { input: { id }, connection: named };
+    return { input: { id } };
   }
   const write = WRITE_PARSERS[toolId];
-  const parsed = write ? write(rest) : null;
-  return parsed ? { input: parsed, connection: named } : null;
+  const parsed = write ? write(input) : null;
+  return parsed ? { input: parsed } : null;
 }
 
 const headerOf = (message, name) =>
@@ -356,6 +347,7 @@ export async function runGmail(toolId, input, accessToken, fetcher = fetch) {
     const url = new URL(`${API}/${encodeURIComponent(input.id)}`);
     url.searchParams.set('format', 'full');
     const { body, failure } = await googleCall(url, accessToken, fetcher, {
+      notFound: true,
       limitError: 'provider_rate_limited',
     });
     if (failure) return failure;
@@ -387,13 +379,17 @@ export async function runGmail(toolId, input, accessToken, fetcher = fetch) {
     .filter(
       (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id),
     );
-  const reads = await Promise.all(
-    ids.map((id) =>
-      googleCall(metadata(id), accessToken, fetcher, {
-        limitError: 'provider_rate_limited',
-      }),
-    ),
-  );
+  // A message deleted since the list call is left out, not a failed search.
+  const reads = (
+    await Promise.all(
+      ids.map((id) =>
+        googleCall(metadata(id), accessToken, fetcher, {
+          notFound: true,
+          limitError: 'provider_rate_limited',
+        }),
+      ),
+    )
+  ).filter((read) => read.failure?.status !== 404);
   const failed = reads.find((read) => read.failure);
   if (failed) return failed.failure;
   return {

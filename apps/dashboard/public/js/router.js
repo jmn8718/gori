@@ -1,4 +1,4 @@
-// Hash routes: #/ , #/account (members) , #/settings , #/workspaces , #/workspaces/<id>?tab=integrations|keys|members|activity , #/invite/<token> (members) , #/integrations , #/integrations/<id> , #/executions , #/audit.
+// Hash routes: #/ , #/account (members) , #/settings , #/workspaces , #/workspaces/<id>?tab=integrations|keys|webhook|triggers|members|activity , #/invite/<token> (members) , #/integrations , #/integrations/<id> , #/executions , #/audit.
 // The agents tab (#/workspaces/<id>?tab=agents) exists in member mode only. #/workspaces/<id>/integrations/<provider> is one integration in one workspace (both modes).
 // Filters live in the hash query so links can be shared and Back works.
 export const TABS = [
@@ -6,6 +6,7 @@ export const TABS = [
   'integrations',
   'keys',
   'webhook',
+  'triggers',
   'members',
   'activity',
   'approvals',

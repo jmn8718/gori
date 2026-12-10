@@ -234,7 +234,7 @@ export default {
       'instagram.create_post',
       PUBLISH,
       'Instagram create post',
-      'Publish an image, a video (as a Reel) or a 2-10 item carousel with an optional caption, or publish an existing container_id. If Instagram is still processing the media the result is status in_progress with a container_id: call again with that container_id to publish. Needs Meta app review for instagram_business_content_publish.',
+      'Publish an image, a video (as a Reel) or a 2-10 item carousel with an optional caption, or publish an existing container_id. If Instagram is still processing the media the result is status in_progress with a container_id: call again with that container_id to publish. An error after the container was created also carries container_id: retry with it instead of the media, or a second post may be created. Needs Meta app review for instagram_business_content_publish.',
       '인스타그램 게시물 올리기',
       {
         image_url: mediaUrl('Public https URL of one JPEG image.'),

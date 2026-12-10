@@ -136,7 +136,7 @@ test('limits: a plugin replaces the monthly allowance with its own counter and t
   );
 });
 
-test('integrations: a plugin opens a private integration to a workspace, never to the operator key, and cannot close a public one', async (t) => {
+test('integrations: with dynamicIntegrations a plugin opens a private integration to a workspace, never to the operator key, and cannot close a public one; without it the hook is never called', async (t) => {
   const { workspace, token, handler } = await setup(t);
   const asked = [];
   const cloud = {
@@ -153,6 +153,13 @@ test('integrations: a plugin opens a private integration to a workspace, never t
       ),
     );
   assert.deepEqual([...(await providers(handler(), token))], ['kakao_search']);
+  assert.deepEqual(
+    [...(await providers(handler([cloud]), token))],
+    ['kakao_search'],
+    'the flag is off: only the fixed list',
+  );
+  assert.deepEqual(asked, []);
+  onlyPublic(['kakao_search'], undefined, { dynamicIntegrations: true });
   assert.deepEqual([...(await providers(handler([cloud]), token))].sort(), [
     'dart',
     'kakao_search',
@@ -530,7 +537,7 @@ test("background: a plugin's task runs after core's, and its failure is logged a
   assert.ok(report.approvals && report.webhooks);
   assert.deepEqual(
     Object.keys(await runBackgroundTasks({ store, log: () => {} })).sort(),
-    ['approvals', 'daily', 'webhooks'],
+    ['approvals', 'daily', 'triggers', 'webhooks'],
   );
 });
 

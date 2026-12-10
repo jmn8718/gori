@@ -621,6 +621,28 @@ test('two processes racing: the loser uses the winner tokens and a rotated refre
   );
 });
 
+test('the loser of a refresh race uses a winner token that has no expiry', async () => {
+  const store = fakeStore();
+  const id = await connected(store, { expiresIn: -10 });
+  // The winner (a custom MCP server answering without expires_in) stored its token first.
+  store.saveRefreshedTokens = async () => {
+    store.connections.get(id).tokens = {
+      accessToken: 'winner-access',
+      refreshToken: 'old-refresh',
+      expiresAt: null,
+    };
+    return false;
+  };
+  const out = await refresh(
+    store,
+    id,
+    scriptedFetcher(() =>
+      jsonResponse({ access_token: 'loser-access', expires_in: 3600 }),
+    ),
+  );
+  assert.deepEqual(out, { accessToken: 'winner-access' });
+});
+
 test('invalid_grant on refresh marks the connection needs_reauth', async () => {
   const store = fakeStore();
   const id = await connected(store, { expiresIn: -10 });
@@ -657,6 +679,53 @@ test('invalid_grant on refresh marks the connection needs_reauth', async () => {
       'SECRET-BODY',
     ),
   );
+});
+
+test('a refresh refused because another process rotated the token first does not strand the connection', async () => {
+  const store = fakeStore();
+  const id = await connected(store, { expiresIn: -10 });
+  const snapshot = await store.getConnection('w1', id);
+  // Exact ordering: the loser re-reads the old version, the winner saves, then the loser marks.
+  const mark = store.markConnection;
+  store.markConnection = async (...args) => {
+    await store.saveRefreshedTokens('w1', id, snapshot.token_version, {
+      accessToken: 'winner-access',
+      refreshToken: 'winner-refresh',
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    return mark(...args);
+  };
+  const out = await createTokenRefresher().freshAccessToken({
+    store,
+    env,
+    workspaceId: 'w1',
+    connection: structuredClone(snapshot),
+    fetcher: scriptedFetcher(() =>
+      jsonResponse({ error: 'invalid_grant' }, 400),
+    ),
+  });
+  assert.deepEqual(out, { accessToken: 'winner-access' });
+  const row = await store.getConnection('w1', id);
+  assert.deepEqual(
+    [row.status, row.tokens.accessToken],
+    ['active', 'winner-access'],
+  );
+  assert.deepEqual(store.audit, []);
+});
+
+test('saving refreshed tokens reactivates a connection a slower process marked needs_reauth', async () => {
+  const store = fakeStore();
+  const id = await connected(store, { expiresIn: -10 });
+  await store.markConnection('w1', id, 'needs_reauth', 'invalid_grant');
+  const out = await refresh(
+    store,
+    id,
+    scriptedFetcher(() =>
+      jsonResponse({ access_token: 'new-access', expires_in: 3600 }),
+    ),
+  );
+  assert.deepEqual(out, { accessToken: 'new-access' });
+  assert.equal((await store.getConnection('w1', id)).status, 'active');
 });
 
 test('a 5xx, a network error or a timeout on refresh is provider_unavailable and changes nothing', async () => {
@@ -740,7 +809,14 @@ test('the start source (api, dashboard or member) is stored and comes back from 
 });
 
 test('a start label with control characters is invalid_input (NUL breaks PostgreSQL text, newlines break CLI tables)', async () => {
-  for (const label of ['a\u0000b', 'line\nbreak', 'tab\there', '\u007f']) {
+  // \u0085 is a C1 control: storage refuses it in a name, so start must too, before the person is sent to the provider.
+  for (const label of [
+    'a\u0000b',
+    'line\nbreak',
+    'tab\there',
+    '\u007f',
+    'a\u0085b',
+  ]) {
     await assert.rejects(
       () =>
         startAuthorization({
@@ -754,6 +830,30 @@ test('a start label with control characters is invalid_input (NUL breaks Postgre
       JSON.stringify(label),
     );
   }
+});
+
+test("a provider's account name too long for a label is cut to 100 characters, not a failed sign-in", async () => {
+  const store = fakeStore();
+  const started = await startAuthorization({
+    store,
+    env,
+    workspaceId: 'w1',
+    provider: 'gmail',
+  });
+  const email = `${'a'.repeat(120)}@example.com`;
+  const done = await completeAuthorization({
+    store,
+    env,
+    code: 'c',
+    state: new URL(started.authorizeUrl).searchParams.get('state'),
+    fetcher: scriptedFetcher(
+      () => tokenResponse(),
+      () => userinfo(email),
+    ),
+  });
+  assert.equal(done.result, 'connected');
+  const row = await store.getConnectionSummary('w1', started.connectionId);
+  assert.equal(row.label, email.slice(0, 100));
 });
 
 // ---- end users (#31): a pending connection from start to callback -------------------------------------------------------------------

@@ -161,24 +161,11 @@ const PARSERS = {
       : { event_id, ...keep({ recur_update_type }, ['recur_update_type']) },
 };
 
-// Validates a Kakao tool call's input. Returns { input, connection } (input without the `connection` name) or null when invalid.
+// Validates a Kakao tool call's input. Returns { input } or null when invalid (core splits off `connection` first, so one here is an unknown key).
 export function parseKakaoInput(toolId, input) {
   if (!isObject(input) || !Object.hasOwn(PARSERS, toolId)) return null;
-  const { connection, ...rest } = input;
-  if (
-    connection !== undefined &&
-    (typeof connection !== 'string' ||
-      !connection.trim() ||
-      connection.length > 100)
-  )
-    return null;
-  const parsed = PARSERS[toolId](rest);
-  return parsed
-    ? {
-        input: parsed,
-        connection: connection === undefined ? undefined : connection.trim(),
-      }
-    : null;
+  const parsed = PARSERS[toolId](input);
+  return parsed ? { input: parsed } : null;
 }
 
 // One Kakao API request: GET (or DELETE) with query `params`, or a POST when `form` fields are given. Returns { body, text } or { failure }, a finished tool result.

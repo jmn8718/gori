@@ -219,24 +219,11 @@ const PARSERS = {
     extra(rest) || !id(comment_id) ? null : { comment_id },
 };
 
-// Validates an Instagram tool call's input. Returns { input, connection } (input without the `connection` name) or null when invalid.
+// Validates an Instagram tool call's input. Returns { input } or null when invalid (core splits off `connection` first, so one here is an unknown key).
 export function parseInstagramInput(toolId, input) {
   if (!isObject(input) || !Object.hasOwn(PARSERS, toolId)) return null;
-  const { connection, ...rest } = input;
-  if (
-    connection !== undefined &&
-    (typeof connection !== 'string' ||
-      !connection.trim() ||
-      connection.length > 100)
-  )
-    return null;
-  const parsed = PARSERS[toolId](rest);
-  return parsed
-    ? {
-        input: parsed,
-        connection: connection === undefined ? undefined : connection.trim(),
-      }
-    : null;
+  const parsed = PARSERS[toolId](input);
+  return parsed ? { input: parsed } : null;
 }
 
 // One Graph API request. Returns { body } or { failure }, a finished tool result.
@@ -335,7 +322,9 @@ const window = (input) => ({
 });
 
 // Publishes a media container once Instagram has processed it: polls up to POLLS times, POLL_MS apart.
+// Every failure carries the container_id, so the caller can check or retry that container instead of creating a second post.
 async function publish(container, token, fetcher, sleep) {
+  const failed = (failure) => ({ ...failure, container_id: container });
   for (let poll = 0; poll < POLLS; poll += 1) {
     if (poll > 0) await sleep(POLL_MS);
     const { body, failure } = await call(
@@ -344,9 +333,13 @@ async function publish(container, token, fetcher, sleep) {
       token,
       fetcher,
     );
-    if (failure) return failure;
+    if (failure) return failed(failure);
     if (body.status_code === 'ERROR' || body.status_code === 'EXPIRED')
-      return { status: 422, error: 'media_failed', providerAttempts: 1 };
+      return failed({
+        status: 422,
+        error: 'media_failed',
+        providerAttempts: 1,
+      });
     // Already published (an earlier media_publish landed but its answer was lost): final, never publish twice.
     if (body.status_code === 'PUBLISHED')
       return ok({ status: 'published', container_id: container });
@@ -358,12 +351,10 @@ async function publish(container, token, fetcher, sleep) {
       fetcher,
       'POST',
     );
-    return (
-      published.failure ??
-      (str(published.body.id)
-        ? ok({ status: 'published', media_id: published.body.id })
-        : { status: 502, error: 'provider_error', providerAttempts: 1 })
-    );
+    if (published.failure) return failed(published.failure);
+    return str(published.body.id)
+      ? ok({ status: 'published', media_id: published.body.id })
+      : failed({ status: 502, error: 'provider_error', providerAttempts: 1 });
   }
   return ok({ status: 'in_progress', container_id: container });
 }

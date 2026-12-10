@@ -176,6 +176,23 @@ export function createAdmin(store, { actor } = {}) {
       });
       return result;
     },
+    // Records only a change: enabling an enabled instance writes nothing.
+    async setTriggerInstanceStatus(workspaceId, instanceId, status, reason) {
+      const changed = await store.setTriggerInstanceStatus(
+        workspaceId,
+        instanceId,
+        status,
+        reason,
+      );
+      if (changed)
+        await audit(
+          workspaceId,
+          status === 'enabled' ? 'trigger.enable' : 'trigger.disable',
+          instanceId,
+          null,
+        );
+      return changed;
+    },
     async rotateWebhookSecret(workspaceId, secret) {
       const rotated = await store.rotateWebhookSecret(workspaceId, secret);
       if (rotated)

@@ -1,4 +1,5 @@
 import { SERVER_VERSION, SUPPORTED_VERSIONS } from './mcp.js';
+import { isLocalName } from './webhooks.js';
 
 // A workspace's own remote MCP servers (issue #51): input rules, a minimal Streamable HTTP client, and the catalog entries
 // their tools become. Remote replies are data: error bodies are never forwarded, only fixed reasons.
@@ -34,6 +35,8 @@ export class McpServerError extends Error {
   }
 }
 
+// The length limits here (url 1000, api_key 2000) keep a valid body under the 4096-byte cap on admin and dashboard requests, so a
+// field that is too long is refused by name and not as payload_too_large.
 // Returns the URL as a string, or throws a RangeError whose message never repeats the value.
 // shortcut: blocks IP literals and local names but not public hostnames that resolve to private addresses (DNS rebinding);
 // upgrade with a resolving check or an egress proxy if self-hosted Node deployments sit on a sensitive network.
@@ -41,21 +44,18 @@ export function parseMcpUrl(value) {
   let url;
   try {
     url = new URL(
-      typeof value === 'string' && value.length <= 2000 ? value.trim() : '',
+      typeof value === 'string' && value.length <= 1000 ? value.trim() : '',
     );
   } catch {
     throw new RangeError('url must be an https URL');
   }
   if (url.protocol !== 'https:' || url.username || url.password)
     throw new RangeError('url must be an https URL without credentials');
-  const host = url.hostname.toLowerCase();
+  // A trailing dot names the same host (db.internal. is db.internal).
+  const host = url.hostname.toLowerCase().replace(/\.+$/, '');
   // URL normalizes every IPv4 spelling (decimal, hex, short forms) to dotted form, and IPv6 to brackets.
   const literal = /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.startsWith('[');
-  if (
-    literal ||
-    !host.includes('.') ||
-    /(^|\.)(localhost|local|internal|localdomain|home\.arpa)$/.test(host)
-  ) {
+  if (literal || isLocalName(host)) {
     throw new RangeError(
       'url must name a public host, not an IP address or a local name',
     );
@@ -83,9 +83,9 @@ export function parseHeaderPrefix(value) {
 }
 export function parseApiKey(value) {
   const key = typeof value === 'string' ? value.trim() : '';
-  if (!key || key.length > 4000 || CONTROL.test(key))
+  if (!key || key.length > 2000 || CONTROL.test(key))
     throw new RangeError(
-      'api_key must be 1 to 4000 characters without control characters',
+      'api_key must be 1 to 2000 characters without control characters',
     );
   return key;
 }
@@ -109,8 +109,9 @@ const authHeaders = (server) =>
       }
     : {};
 
-// Reads at most MAX_RESPONSE_BYTES of a response body as text.
-async function readCapped(response, onChunk) {
+// Reads at most MAX_RESPONSE_BYTES of a response body as text. Every answer from a server a member chose is read through this,
+// the OAuth ones included, so none of them can fill memory.
+export async function readCapped(response, onChunk) {
   const reader = response.body?.getReader();
   if (!reader) return '';
   const decoder = new TextDecoder();

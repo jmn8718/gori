@@ -83,6 +83,7 @@ test('the sidebar lists Approvals between Activity and Connect agents', async ()
       'integrations',
       'keys',
       'webhook',
+      'triggers',
       'members',
       'activity',
       'approvals',

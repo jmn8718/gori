@@ -300,7 +300,7 @@ test('PostgreSQL refreshes tokens with a numbered compare and set and consumes s
   );
   assert.match(
     calls[0][0],
-    /UPDATE oauth_connections SET key_id = \$1, tokens_ciphertext = \$2, access_expires_at = \$3, token_version = token_version \+ 1, updated_at = \$4\s+WHERE id = \$5 AND workspace_id = \$6 AND token_version = \$7$/,
+    /UPDATE oauth_connections SET status = CASE WHEN status_reason = 'oauth_app_changed' THEN status ELSE 'active' END, last_error_code = CASE WHEN status_reason = 'oauth_app_changed' THEN last_error_code ELSE NULL END, key_id = \$1, tokens_ciphertext = \$2, access_expires_at = \$3, token_version = token_version \+ 1, updated_at = \$4\s+WHERE id = \$5 AND workspace_id = \$6 AND token_version = \$7$/,
   );
   assert.deepEqual(calls[0][1].slice(4), ['c1', 'w1', 4]);
   assert.equal(

@@ -172,9 +172,9 @@ test('isDevelopment', () => {
 
 test('messages carry the code or url and differ by language', () => {
   for (const lang of ['en', 'ko']) {
-    const s = signInCodeMessage({ code: '123456', lang });
+    const s = signInCodeMessage({ code: '12345678', lang });
     assert.ok(
-      s.subject && s.text.includes('123456') && s.html.includes('123456'),
+      s.subject && s.text.includes('12345678') && s.html.includes('12345678'),
     );
     const i = inviteMessage({
       url: 'https://g.test/i/abc',

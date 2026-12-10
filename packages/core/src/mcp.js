@@ -515,8 +515,16 @@ async function callTool(
       },
     };
   }
+  // The one field an error carries besides its code: the Instagram container a failed publish left, so the agent can retry that
+  // container and not post twice. Digits only, so no provider text gets through.
+  const container =
+    typeof result.container_id === 'string' &&
+    /^\d{1,64}$/.test(result.container_id)
+      ? ` container_id=${result.container_id}`
+      : '';
   const text =
     toolErrorText(result, tool) +
+    container +
     (result.executionId ? ` (execution ${result.executionId})` : '');
   return {
     jsonrpc: '2.0',

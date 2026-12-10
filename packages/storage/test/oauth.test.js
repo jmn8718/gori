@@ -331,6 +331,65 @@ for (const [name, open] of Object.entries(adapters)) {
     assert.equal(row.tokens.accessToken, results[0] ? 'access-2' : 'access-3');
   });
 
+  test(`${name}: markConnection with a token version changes only a connection still holding it`, async () => {
+    const { store, ws } = await fresh();
+    const c = await connect(store, ws);
+    assert.equal(
+      await store.saveRefreshedTokens(ws.id, c.id, 0, tokens(2)),
+      true,
+    );
+    assert.equal(
+      await store.markConnection(
+        ws.id,
+        c.id,
+        'needs_reauth',
+        'invalid_grant',
+        0,
+      ),
+      false,
+    );
+    assert.equal((await store.getConnection(ws.id, c.id)).status, 'active');
+    assert.equal(
+      await store.markConnection(
+        ws.id,
+        c.id,
+        'needs_reauth',
+        'invalid_grant',
+        1,
+      ),
+      true,
+    );
+    assert.equal(
+      (await store.getConnection(ws.id, c.id)).status,
+      'needs_reauth',
+    );
+  });
+
+  test(`${name}: saveRefreshedTokens does not undo an app-change invalidation`, async () => {
+    const { store, ws } = await fresh();
+    const c = await connect(store, ws);
+    assert.equal(await store.markConnectionAppChanged(ws.id, c.id), true);
+    assert.equal(
+      await store.saveRefreshedTokens(ws.id, c.id, 0, tokens(2)),
+      true,
+    );
+    const [row] = await store.listConnections(ws.id);
+    assert.equal(row.status, 'needs_reauth');
+    assert.equal(row.status_reason, 'oauth_app_changed');
+  });
+
+  test(`${name}: saveRefreshedTokens reactivates a needs_reauth connection`, async () => {
+    const { store, ws } = await fresh();
+    const c = await connect(store, ws);
+    await store.markConnection(ws.id, c.id, 'needs_reauth', 'invalid_grant');
+    assert.equal(
+      await store.saveRefreshedTokens(ws.id, c.id, 0, tokens(2)),
+      true,
+    );
+    const row = await store.getConnection(ws.id, c.id);
+    assert.deepEqual([row.status, row.last_error_code], ['active', null]);
+  });
+
   test(`${name}: deleting a workspace cascades its connections`, async () => {
     const { store, ws, raw } = await fresh();
     await connect(store, ws);

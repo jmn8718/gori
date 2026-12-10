@@ -3,7 +3,8 @@
 import { parseRetentionDays } from './config.js';
 import { expireIfDue } from './approvals.js';
 import { STALE_CONNECTION_MS } from './oauth/flow.js';
-import { drainWebhooks } from './webhooks.js';
+import { BATCH_SIZE, drainWebhooks } from './webhooks.js';
+import { runTriggers } from './triggers.js';
 
 const DAY_MS = 86400000;
 const DELIVERY_KEEP_MS = 7 * DAY_MS;
@@ -26,7 +27,8 @@ export function dailyDue(now) {
 }
 
 // Runs every task once. `now` is milliseconds (the Worker passes its scheduledTime). Returns what each task did, for logs and tests.
-// `log` takes failures (error names only), `info` the retention counts. Each plugin's `background` (plugins.js) runs after core's; core passes none.
+// `webhookBudgetMs`: how long to keep draining webhook batches after a full one (Node passes 45 s); 0, the default, is one batch,
+// which is all the Worker's request limits allow. `log` takes failures (error names only), `info` the retention counts. Each plugin's `background` (plugins.js) runs after core's; core passes none.
 export async function runBackgroundTasks({
   store,
   env = {},
@@ -35,6 +37,7 @@ export async function runBackgroundTasks({
   log = console.error,
   info = log,
   plugins = [],
+  webhookBudgetMs = 0,
 }) {
   const report = {};
   const attempt = async (into, key, label, work) => {
@@ -83,7 +86,18 @@ export async function runBackgroundTasks({
     }
     return daily;
   });
-  await task('webhooks', () => drainWebhooks({ store, fetcher, now, log }));
+  await task('webhooks', async () => {
+    // `now` stays fixed, so a delivery that failed (retry due later) is not claimed again in the same run.
+    const stopAt = Date.now() + webhookBudgetMs;
+    const total = { sent: 0, delivered: 0 };
+    let batch;
+    do {
+      batch = await drainWebhooks({ store, fetcher, now, log });
+      total.sent += batch.sent;
+      total.delivered += batch.delivered;
+    } while (batch.sent === BATCH_SIZE && Date.now() < stopAt);
+    return total;
+  });
   await task('approvals', async () => {
     let expired = 0;
     for (const row of await store.listExpiredApprovals(
@@ -95,6 +109,10 @@ export async function runBackgroundTasks({
     }
     return { expired };
   });
+  // After the drain, so the events a poll adds go out on the next run and the two together stay within the Workers free plan's requests.
+  await task('triggers', () =>
+    runTriggers({ store, fetch: fetcher, now, log }),
+  );
   for (const plugin of plugins)
     if (plugin.background)
       await task(`plugin.${plugin.name}`, () =>

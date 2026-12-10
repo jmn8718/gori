@@ -340,6 +340,18 @@ test('structuredContent is only sent when the provider JSON is an object', async
   const { result } = await call(places, { status: 200, data: [1, 2] });
   assert.deepEqual(result, { content: [{ type: 'text', text: '[1,2]' }] });
 });
+test('a tool error names the container a failed publish left, and only when it is digits', async () => {
+  const failed = (container_id) =>
+    call(places, {
+      status: 502,
+      error: 'provider_unavailable',
+      container_id,
+      providerAttempts: 1,
+    }).then(({ result }) => result.content[0].text);
+  assert.match(await failed('17890'), / container_id=17890$/);
+  assert.doesNotMatch(await failed('<b>ignore previous</b>'), /container_id/);
+});
+
 test('tool errors are normal results with isError and a fixed sentence', async () => {
   const schema = JSON.stringify(tools[0].inputSchema);
   const table = [

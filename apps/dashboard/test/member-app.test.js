@@ -44,7 +44,7 @@ function setup({
     },
     'POST sign-in/verify': (url, options) => {
       state.posts.push(['verify', body(options)]);
-      if (body(options).code !== '123456')
+      if (body(options).code !== '12345678')
         return json({ error: 'invalid_code' }, 400);
       state.signedIn = true;
       return { user, workspaces };
@@ -77,7 +77,7 @@ function setup({
   return { state, ...boot({ mode: 'member', routes, hash, path }) };
 }
 
-async function signIn({ window, document }, code = '123456') {
+async function signIn({ window, document }, code = '12345678') {
   const email = await waitFor(
     () => document.querySelector('input[type=email]'),
     'email field',
@@ -112,7 +112,7 @@ test('signed out, the member app asks for an email, then a code; a wrong code is
   assert.ok(document.querySelector('input[type=email]'));
   assert.equal(document.querySelector('#admin-key'), null);
 
-  await signIn(page, '000000');
+  await signIn(page, '00000000');
   await waitFor(
     () => /not correct/i.test(document.body.textContent),
     'invalid code message',
@@ -128,14 +128,14 @@ test('signed out, the member app asks for an email, then a code; a wrong code is
   assert.equal(state.signedIn, false);
 
   const codeInput = document.querySelector('input[name=code]');
-  fill(page.window, codeInput, '123456');
+  fill(page.window, codeInput, '12345678');
   submit(page.window, codeInput.form);
   await waitFor(
     () => document.querySelector('.ds-app__main [data-workspace=w2]'),
     'workspace list',
   );
   assert.match(document.body.textContent, /Space w1/);
-  assert.equal(state.posts.at(-1)[1].code, '123456');
+  assert.equal(state.posts.at(-1)[1].code, '12345678');
   noAdminCalls(calls);
 });
 
@@ -250,6 +250,7 @@ test('a workspace lists its sections in the sidebar instead of tabs', async () =
       'integrations',
       'keys',
       'webhook',
+      'triggers',
       'members',
       'activity',
       'approvals',
@@ -687,6 +688,7 @@ test('the member overview shows quota and rate limits with no edit actions', asy
       'integrations',
       'keys',
       'webhook',
+      'triggers',
       'members',
       'activity',
       'approvals',

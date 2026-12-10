@@ -7,10 +7,13 @@ import { badge, isAbortOrAuth, showFormError, time } from './common.js';
 const EVENTS = [
   'connection.activated',
   'connection.expired',
+  'approval.requested',
   'approval.approved',
   'approval.failed',
   'approval.denied',
   'approval.expired',
+  'trigger.fired',
+  'trigger.disabled',
 ];
 const STATUS_KIND = { delivered: 'ok', pending: 'warn', failed: 'danger' };
 

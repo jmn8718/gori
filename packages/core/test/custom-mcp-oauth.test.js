@@ -167,6 +167,32 @@ test('registerClient picks client_secret_post, then none, then basic, and needs 
   );
 });
 
+test('an answer over the size cap is not read: discovery finds no server and registration is an invalid response', async () => {
+  // Valid JSON of just over 1 MB, so only the cap can refuse it.
+  const huge = () =>
+    new Response(JSON.stringify({ ...AS, pad: 'x'.repeat(1024 * 1024) }));
+  await assert.rejects(
+    discoverOAuth(URL_, async (url, init = {}) =>
+      String(url) === URL_ && init.method === 'POST'
+        ? new Response(null, { status: 401 })
+        : huge(),
+    ),
+    { reason: 'oauth_unsupported' },
+  );
+  await assert.rejects(
+    registerClient(
+      {
+        registrationEndpoint: AS.registration_endpoint,
+        authMethods: ['none'],
+        scopes: [],
+      },
+      'https://gori.example/v1/oauth/callback',
+      async () => huge(),
+    ),
+    { reason: 'invalid_response' },
+  );
+});
+
 test('clientAuth and mcpServerOf', () => {
   assert.deepEqual(clientAuth({ tokenAuthMethod: 'none', clientId: 'c' }), {
     values: { client_id: 'c' },

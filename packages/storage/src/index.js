@@ -1,4 +1,15 @@
 import { CredentialUnavailableError } from './crypto.js';
+import {
+  base64url,
+  changed,
+  emailOf,
+  ensureUser,
+  hash,
+  nameOf,
+  plain,
+  text,
+  userNameOf,
+} from './helpers.js';
 
 const now = () => new Date().toISOString();
 // A stored scope that cannot be read as a list of strings allows nothing (fail closed), never everything.
@@ -15,26 +26,6 @@ function scopeOf(stored) {
   }
 }
 const id = () => crypto.randomUUID();
-async function hash(token) {
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(token),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
-}
-// Every Unicode control character (C0, DEL, C1); NUL also breaks PostgreSQL text.
-const CONTROL = /\p{Cc}/u;
-function nameOf(value) {
-  const name = typeof value === 'string' ? value.trim() : '';
-  if (!name || [...name].length > 100 || CONTROL.test(name))
-    throw new TypeError(
-      'Name must contain 1–100 characters and no control characters',
-    );
-  return name;
-}
-
 function secretsOf(value) {
   const entries =
     value && typeof value === 'object' && !Array.isArray(value)
@@ -51,6 +42,8 @@ function secretsOf(value) {
 const PRINCIPALS = ['operator', 'workspace'];
 const OUTCOMES = ['success', 'error'];
 const CHANNELS = ['http', 'mcp'];
+// A usage summary by `client` returns at most this many groups: a client is the caller's own User-Agent, so they are not bounded.
+const MAX_USAGE_GROUPS = 1000;
 const GROUPS = {
   day: 'substr(started_at, 1, 10)',
   tool: 'tool_id',
@@ -61,11 +54,6 @@ const GROUPS = {
 const integer = (value, label) => {
   if (!Number.isInteger(value))
     throw new TypeError(`${label} must be an integer`);
-  return value;
-};
-const text = (value, label) => {
-  if (typeof value !== 'string' || !value)
-    throw new TypeError(`${label} must be a non-empty string`);
   return value;
 };
 const optionalText = (value) =>
@@ -112,28 +100,6 @@ const workspaceOAuthAppAad = (workspaceId, provider) =>
 const signInCodeAad = (email) => `gori:sign_in_codes:v1:${email}`;
 const workspaceInviteAad = (inviteId) =>
   `gori:workspace_invites:v1:${inviteId}`;
-const emailOf = (value) => {
-  if (CONTROL.test(text(value, 'email')))
-    throw new TypeError('email must have no control characters');
-  return value.trim().toLowerCase();
-};
-// A user's display name: trimmed, 1–100 characters, no control characters. Empty, null or missing means none.
-const userNameOf = (value) => {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== 'string' || CONTROL.test(value))
-    throw new TypeError('name must be a string with no control characters');
-  const name = value.trim();
-  if ([...name].length > 100)
-    throw new TypeError('name must contain at most 100 characters');
-  return name || null;
-};
-const base64url = (bytes) =>
-  btoa(String.fromCharCode(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replace(/=+$/, '');
-// SQLite returns rows with a null prototype.
-const plain = (row) => row && { ...row };
 const DAY = 86400000;
 const CODE_TTL = 10 * 60000;
 const MAX_CODE_ATTEMPTS = 5;
@@ -181,6 +147,27 @@ const webhookDeliveryOf = (row) =>
     last_error: row.last_error ?? null,
     created_at: row.created_at,
     delivered_at: row.delivered_at ?? null,
+  };
+const TRIGGER_COLUMNS =
+  'id, workspace_id, user_id, trigger_id, credential_id, connection_id, config, interval_minutes, poll_cursor, status, status_reason, last_error_code, last_polled_at, next_poll_at, created_at, updated_at';
+const triggerInstanceOf = (row) =>
+  row && {
+    id: row.id,
+    workspace_id: row.workspace_id,
+    user_id: row.user_id,
+    trigger_id: row.trigger_id,
+    credential_id: row.credential_id ?? null,
+    connection_id: row.connection_id ?? null,
+    config: JSON.parse(row.config),
+    interval_minutes: Number(row.interval_minutes),
+    cursor: row.poll_cursor ?? null,
+    status: row.status,
+    status_reason: row.status_reason ?? null,
+    last_error_code: row.last_error_code ?? null,
+    last_polled_at: row.last_polled_at ?? null,
+    next_poll_at: row.next_poll_at,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
   };
 const webhookSubscriptionOf = (row) =>
   row && {
@@ -237,8 +224,6 @@ const appOf = (oauthApp, oauthClientId) => {
   return [oauthApp, text(oauthClientId, 'oauthClientId')];
 };
 const splitScopes = (value) => (value ? value.split(' ') : []);
-const changed = (result) =>
-  Number(result?.changes ?? result?.rowCount ?? result?.meta?.changes ?? 0);
 const optionalNumber = (value) =>
   value === null || value === undefined ? null : Number(value);
 // Part of the stored encryption format: saved keys are sealed with this label as associated data, so changing or removing an
@@ -276,13 +261,39 @@ export function createStore(adapter, { keyRing, extend } = {}) {
       'SELECT id FROM provider_credentials WHERE workspace_id = ? AND provider = ? AND label = ? AND id <> ?',
       [workspaceId, provider, label, except],
     );
+  // Deletes the email's sign-in code when `code` is the one stored; true when it was. The stored code is decrypted to compare: a hash
+  // of so short a code could be reversed by anyone who can read the table. Deleting by the ciphertext read makes one caller win.
+  const deleteSignInCode = async (address, code) => {
+    const row = await adapter.first(
+      'SELECT key_id, code_ciphertext FROM sign_in_codes WHERE email = ?',
+      [address],
+    );
+    if (!row) return false;
+    // A code sealed with a key no longer in the ring matches nothing: a wrong code, not a failed request. It expires on its own.
+    let stored;
+    try {
+      stored = await ring().decrypt(
+        { keyId: row.key_id, ciphertext: row.code_ciphertext },
+        signInCodeAad(address),
+      );
+    } catch (error) {
+      if (error?.name !== 'CredentialUnavailableError') throw error;
+      return false;
+    }
+    // Hashed so the comparison takes the same time wherever the two differ.
+    if ((await hash(stored)) !== (await hash(code))) return false;
+    return (
+      changed(
+        await adapter.run(
+          'DELETE FROM sign_in_codes WHERE email = ? AND code_ciphertext = ?',
+          [address, row.code_ciphertext],
+        ),
+      ) > 0
+    );
+  };
   const prune = async (sql, before) => {
     text(before, 'before');
-    // Adapters report the changed-row count differently: SQLite `changes`, PostgreSQL `rowCount`, D1 `meta.changes`.
-    const result = await adapter.run(sql, [before]);
-    return Number(
-      result?.changes ?? result?.rowCount ?? result?.meta?.changes ?? 0,
-    );
+    return changed(await adapter.run(sql, [before]));
   };
   const callUsage = async (workspaceId, period) => {
     const row = await adapter.first(
@@ -314,23 +325,6 @@ export function createStore(adapter, { keyRing, extend } = {}) {
         expired.push(connectionId);
     }
     return expired;
-  };
-  // The user for an email, created when new. Racing creators converge on one row. `name` fills only a missing name.
-  const ensureUser = async (email, name = null) => {
-    await adapter.run(
-      'INSERT INTO users (id, email, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING',
-      [id(), email, name, now()],
-    );
-    if (name)
-      await adapter.run(
-        'UPDATE users SET name = ? WHERE email = ? AND name IS NULL',
-        [name, email],
-      );
-    return plain(
-      await adapter.first('SELECT id, email, name FROM users WHERE email = ?', [
-        email,
-      ]),
-    );
   };
   const activeKey = async (column, value) => {
     const row = await adapter.first(
@@ -741,7 +735,10 @@ export function createStore(adapter, { keyRing, extend } = {}) {
       if (typeof workspaceId !== 'string' || typeof provider !== 'string')
         return null;
       const platform = async () =>
-        (await store.getPlatformCredentials(provider))
+        (await adapter.first(
+          'SELECT 1 FROM integrations WHERE provider = ? AND key_id IS NOT NULL',
+          [provider],
+        ))
           ? { id: 'platform' }
           : null;
       const choice = await adapter.first(
@@ -1744,11 +1741,19 @@ export function createStore(adapter, { keyRing, extend } = {}) {
       };
     },
     // Both return true only for the caller that changed the status, so one caller reports the transition (audit, webhook).
-    async markConnection(workspaceId, connectionId, status, errorCode) {
+    // With `tokenVersion` the status changes only while the connection still holds that token version, so a refresh that saved in between wins.
+    async markConnection(
+      workspaceId,
+      connectionId,
+      status,
+      errorCode,
+      tokenVersion,
+    ) {
+      const versioned = tokenVersion !== undefined;
       return (
         changed(
           await adapter.run(
-            'UPDATE oauth_connections SET status = ?, last_error_code = ?, updated_at = ? WHERE workspace_id = ? AND id = ? AND status <> ?',
+            `UPDATE oauth_connections SET status = ?, last_error_code = ?, updated_at = ? WHERE workspace_id = ? AND id = ? AND status <> ?${versioned ? ' AND token_version = ?' : ''}`,
             [
               text(status, 'status'),
               optionalText(errorCode),
@@ -1756,6 +1761,7 @@ export function createStore(adapter, { keyRing, extend } = {}) {
               workspaceId,
               connectionId,
               status,
+              ...(versioned ? [tokenVersion] : []),
             ],
           ),
         ) > 0
@@ -1771,7 +1777,8 @@ export function createStore(adapter, { keyRing, extend } = {}) {
         ) > 0
       );
     },
-    // Compare and set: only the caller that saw `expectedVersion` writes; everyone else re-reads.
+    // Compare and set: only the caller that saw `expectedVersion` writes; everyone else re-reads. A save reactivates a connection, except one
+    // an app change expired (status_reason oauth_app_changed): that needs a reconnect, which clears the reason.
     async saveRefreshedTokens(
       workspaceId,
       connectionId,
@@ -1784,7 +1791,7 @@ export function createStore(adapter, { keyRing, extend } = {}) {
         connectionAad(workspaceId, connectionId),
       );
       const result = await adapter.run(
-        `UPDATE oauth_connections SET key_id = ?, tokens_ciphertext = ?, access_expires_at = ?, token_version = token_version + 1, updated_at = ?
+        `UPDATE oauth_connections SET status = CASE WHEN status_reason = 'oauth_app_changed' THEN status ELSE 'active' END, last_error_code = CASE WHEN status_reason = 'oauth_app_changed' THEN last_error_code ELSE NULL END, key_id = ?, tokens_ciphertext = ?, access_expires_at = ?, token_version = token_version + 1, updated_at = ?
         WHERE id = ? AND workspace_id = ? AND token_version = ?`,
         [
           sealed.keyId,
@@ -1958,12 +1965,7 @@ export function createStore(adapter, { keyRing, extend } = {}) {
         [workspaceId, ago(APPROVAL_PURGE_MS), ago(APPROVAL_PURGE_MS)],
       );
       const approvalId = `apr_${id()}`;
-      const token = btoa(
-        String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
-      )
-        .replaceAll('+', '-')
-        .replaceAll('/', '_')
-        .replace(/=+$/, '');
+      const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
       const sealed = await keys.encrypt(
         JSON.stringify(input),
         approvalAad(workspaceId, approvalId),
@@ -2141,7 +2143,7 @@ export function createStore(adapter, { keyRing, extend } = {}) {
         SUM(CASE WHEN outcome = 'success' THEN 1 ELSE 0 END) AS success,
         SUM(CASE WHEN outcome = 'success' THEN 0 ELSE 1 END) AS error,
         AVG(duration_ms) AS avg_duration_ms
-        FROM executions ${where} ${where ? 'AND' : 'WHERE'} (error_code IS NULL OR error_code <> 'idempotent_replay') GROUP BY ${GROUPS[groupBy]} ORDER BY ${GROUPS[groupBy]}`,
+        FROM executions ${where} ${where ? 'AND' : 'WHERE'} (error_code IS NULL OR error_code <> 'idempotent_replay') GROUP BY ${GROUPS[groupBy]} ORDER BY ${GROUPS[groupBy]}${groupBy === 'client' ? ` LIMIT ${MAX_USAGE_GROUPS}` : ''}`,
         values,
       );
       return rows.map((row) => ({
@@ -2332,7 +2334,7 @@ export function createStore(adapter, { keyRing, extend } = {}) {
       );
       return changed(result) ? deliveryId : null;
     },
-    // Claims up to `limit` due deliveries (or only `deliveryId`) until `untilIso`. Each row is taken by a compare-and-set on claimed_until, so two
+    // Claims up to `limit` due deliveries (or only `deliveryId`) until `untilIso` in one UPDATE ... RETURNING that re-checks the row is still due, so two
     // instances sharing one database never both send it. Returns { id, workspace_id, event_type, payload (the JSON text), attempts }.
     async claimWebhookDeliveries({
       nowIso,
@@ -2344,31 +2346,19 @@ export function createStore(adapter, { keyRing, extend } = {}) {
       text(untilIso, 'until');
       const due =
         "status = 'pending' AND next_attempt_at <= ? AND (claimed_until IS NULL OR claimed_until < ?)";
-      const candidates =
+      const returning =
+        'RETURNING id, workspace_id, event_type, payload, attempts';
+      const rows =
         deliveryId === null
           ? await adapter.all(
-              `SELECT id FROM webhook_deliveries WHERE ${due} ORDER BY next_attempt_at, id LIMIT ?`,
-              [nowIso, nowIso, limitOf(limit)],
+              `UPDATE webhook_deliveries SET claimed_until = ? WHERE id IN (SELECT id FROM webhook_deliveries WHERE ${due} ORDER BY next_attempt_at, id LIMIT ?${adapter.skipLocked ?? ''}) AND ${due} ${returning}`,
+              [untilIso, nowIso, nowIso, limitOf(limit), nowIso, nowIso],
             )
-          : [{ id: deliveryId }];
-      const claimed = [];
-      for (const candidate of candidates) {
-        if (
-          !changed(
-            await adapter.run(
-              `UPDATE webhook_deliveries SET claimed_until = ? WHERE id = ? AND ${due}`,
-              [untilIso, candidate.id, nowIso, nowIso],
-            ),
-          )
-        )
-          continue;
-        const row = await adapter.first(
-          'SELECT id, workspace_id, event_type, payload, attempts FROM webhook_deliveries WHERE id = ?',
-          [candidate.id],
-        );
-        if (row) claimed.push({ ...row, attempts: Number(row.attempts) });
-      }
-      return claimed;
+          : await adapter.all(
+              `UPDATE webhook_deliveries SET claimed_until = ? WHERE id = ? AND ${due} ${returning}`,
+              [untilIso, deliveryId, nowIso, nowIso],
+            );
+      return rows.map((row) => ({ ...row, attempts: Number(row.attempts) }));
     },
     // Stores one attempt's outcome and releases the claim. `status`: 'pending' (retry at nextAttemptAt), 'delivered' or 'failed'.
     async recordWebhookAttempt(
@@ -2414,9 +2404,157 @@ export function createStore(adapter, { keyRing, extend } = {}) {
         before,
       );
     },
+    // Polling triggers (#13). Core checks the trigger, its config and the binding (triggers.js); the store checks shapes only.
+    // An instance is bound to exactly one of a saved key (`credentialId`: a provider_credentials id or 'platform') or an OAuth
+    // connection (`connectionId`). It is due at once, so its first poll takes the baseline.
+    async createTriggerInstance({
+      workspaceId,
+      userId = '',
+      triggerId,
+      credentialId = null,
+      connectionId = null,
+      config,
+      intervalMinutes,
+    }) {
+      if ((credentialId === null) === (connectionId === null))
+        throw new TypeError('exactly one of credentialId and connectionId');
+      if (
+        config === null ||
+        typeof config !== 'object' ||
+        Array.isArray(config)
+      )
+        throw new TypeError('config must be an object');
+      if (integer(intervalMinutes, 'intervalMinutes') < 1)
+        throw new TypeError('intervalMinutes must be at least 1');
+      if (typeof userId !== 'string')
+        throw new TypeError('userId must be a string');
+      const instanceId = id();
+      const stamp = now();
+      await adapter.run(
+        `INSERT INTO trigger_instances (id, workspace_id, user_id, trigger_id, credential_id, connection_id, config, interval_minutes, status, next_poll_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'enabled', ?, ?, ?)`,
+        [
+          instanceId,
+          text(workspaceId, 'workspaceId'),
+          userId,
+          text(triggerId, 'triggerId'),
+          credentialId === null ? null : text(credentialId, 'credentialId'),
+          connectionId === null ? null : text(connectionId, 'connectionId'),
+          JSON.stringify(config),
+          intervalMinutes,
+          stamp,
+          stamp,
+          stamp,
+        ],
+      );
+      return store.getTriggerInstance(workspaceId, instanceId);
+    },
+    async getTriggerInstance(workspaceId, instanceId) {
+      return triggerInstanceOf(
+        await adapter.first(
+          `SELECT ${TRIGGER_COLUMNS} FROM trigger_instances WHERE workspace_id = ? AND id = ?`,
+          [workspaceId, instanceId],
+        ),
+      );
+    },
+    // Oldest first. `userId` limits the list to one end user's instances.
+    async listTriggerInstances(workspaceId, { userId } = {}) {
+      const rows = await adapter.all(
+        `SELECT ${TRIGGER_COLUMNS} FROM trigger_instances WHERE workspace_id = ?${userId === undefined ? '' : ' AND user_id = ?'} ORDER BY created_at, id`,
+        userId === undefined ? [workspaceId] : [workspaceId, userId],
+      );
+      return rows.map(triggerInstanceOf);
+    },
+    // A compare-and-set: true only when the status changed, so a disable is reported (one trigger.disabled event) once.
+    // Enabling clears the cursor and makes the instance due, so it takes a new baseline instead of sending what it missed.
+    async setTriggerInstanceStatus(
+      workspaceId,
+      instanceId,
+      status,
+      reason = null,
+    ) {
+      if (!['enabled', 'disabled'].includes(status))
+        throw new TypeError('status must be enabled or disabled');
+      const stamp = now();
+      const result =
+        status === 'enabled'
+          ? await adapter.run(
+              `UPDATE trigger_instances SET status = 'enabled', status_reason = NULL, last_error_code = NULL, poll_cursor = NULL, next_poll_at = ?,
+              claimed_until = NULL, updated_at = ? WHERE workspace_id = ? AND id = ? AND status = 'disabled'`,
+              [stamp, stamp, workspaceId, instanceId],
+            )
+          : await adapter.run(
+              `UPDATE trigger_instances SET status = 'disabled', status_reason = ?, claimed_until = NULL, updated_at = ?
+              WHERE workspace_id = ? AND id = ? AND status = 'enabled'`,
+              [optionalText(reason), stamp, workspaceId, instanceId],
+            );
+      return changed(result) > 0;
+    },
+    async deleteTriggerInstance(workspaceId, instanceId) {
+      return (
+        changed(
+          await adapter.run(
+            'DELETE FROM trigger_instances WHERE workspace_id = ? AND id = ?',
+            [workspaceId, instanceId],
+          ),
+        ) > 0
+      );
+    },
+    // Claims up to `limit` enabled instances due at `nowIso`, oldest due first, until `untilIso`. Each is taken by a compare-and-set on
+    // claimed_until, so two instances of Gori sharing a database never poll it twice. Instances past the limit wait for a later run.
+    async claimDueTriggerInstances({ nowIso, untilIso, limit = 25 }) {
+      text(nowIso, 'now');
+      text(untilIso, 'until');
+      const due =
+        "status = 'enabled' AND next_poll_at <= ? AND (claimed_until IS NULL OR claimed_until < ?)";
+      const candidates = await adapter.all(
+        `SELECT id FROM trigger_instances WHERE ${due} ORDER BY next_poll_at, id LIMIT ?`,
+        [nowIso, nowIso, limitOf(limit)],
+      );
+      const claimed = [];
+      for (const candidate of candidates) {
+        if (
+          !changed(
+            await adapter.run(
+              `UPDATE trigger_instances SET claimed_until = ? WHERE id = ? AND ${due}`,
+              [untilIso, candidate.id, nowIso, nowIso],
+            ),
+          )
+        )
+          continue;
+        const row = await adapter.first(
+          `SELECT ${TRIGGER_COLUMNS} FROM trigger_instances WHERE id = ?`,
+          [candidate.id],
+        );
+        if (row) claimed.push(triggerInstanceOf(row));
+      }
+      return claimed;
+    },
+    // Stores one poll's outcome and releases the claim. `cursor` undefined keeps the stored one (a failed poll); `errorCode` is a
+    // stable code, never a provider body. Only a claimed instance is written: enabling or disabling clears the claim, so a poll that
+    // was running then cannot put its old cursor back. `claimedUntil` (the poll's own claim) also keeps it out once another poll has claimed.
+    async recordTriggerPoll(
+      instanceId,
+      { cursor, nextPollAt, errorCode = null, claimedUntil },
+    ) {
+      const stamp = now();
+      await adapter.run(
+        `UPDATE trigger_instances SET ${cursor === undefined ? '' : 'poll_cursor = ?, '}last_error_code = ?, last_polled_at = ?, next_poll_at = ?,
+        claimed_until = NULL, updated_at = ? WHERE id = ? AND claimed_until ${claimedUntil === undefined ? 'IS NOT NULL' : '= ?'}`,
+        [
+          ...(cursor === undefined ? [] : [optionalText(cursor)]),
+          optionalText(errorCode),
+          stamp,
+          text(nextPollAt, 'nextPollAt'),
+          stamp,
+          text(instanceId, 'instanceId'),
+          ...(claimedUntil === undefined ? [] : [claimedUntil]),
+        ],
+      );
+    },
     // Member dashboard: users, memberships, invites, sign-in codes and sessions. Emails are trimmed and lowercased everywhere.
     async addMember(workspaceId, email, { addedBy, name }) {
-      const user = await ensureUser(emailOf(email), userNameOf(name));
+      const user = await ensureUser(adapter, emailOf(email), userNameOf(name));
       const result = await adapter.run(
         "INSERT INTO workspace_members (workspace_id, user_id, role, added_by, created_at) VALUES (?, ?, 'admin', ?, ?) ON CONFLICT (workspace_id, user_id) DO NOTHING",
         [
@@ -2573,19 +2711,12 @@ export function createStore(adapter, { keyRing, extend } = {}) {
       const stamp = now();
       const tokenHash = await hash(token);
       // The conditional update is the gate: only one caller wins, and a revoked, expired or mismatched invite changes nothing.
-      if (
-        !changed(
-          await adapter.run(
-            `UPDATE workspace_invites SET accepted_at = ? WHERE token_hash = ? AND email = (SELECT email FROM users WHERE id = ?) AND ${OPEN_INVITE}`,
-            [stamp, tokenHash, userId, stamp],
-          ),
-        )
-      )
-        return null;
       const invite = await adapter.first(
-        'SELECT id, workspace_id, invited_by, name FROM workspace_invites WHERE token_hash = ?',
-        [tokenHash],
+        `UPDATE workspace_invites SET accepted_at = ? WHERE token_hash = ? AND email = (SELECT email FROM users WHERE id = ?) AND ${OPEN_INVITE}
+        RETURNING id, workspace_id, invited_by, name`,
+        [stamp, tokenHash, userId, stamp],
       );
+      if (!invite) return null;
       try {
         await adapter.run(
           "INSERT INTO workspace_members (workspace_id, user_id, role, added_by, created_at) VALUES (?, ?, 'admin', ?, ?) ON CONFLICT (workspace_id, user_id) DO NOTHING",
@@ -2635,31 +2766,40 @@ export function createStore(adapter, { keyRing, extend } = {}) {
         ).count,
       );
     },
-    async createSignInCode(email) {
+    // Creates a code only when none is usable (unexpired, attempts left) and returns it; null when one is, so concurrent requests cannot replace it.
+    async createSignInCodeIfNone(email) {
       const keys = ring();
       const address = emailOf(email);
       const code = String(
-        crypto.getRandomValues(new Uint32Array(1))[0] % 1000000,
-      ).padStart(6, '0');
+        crypto.getRandomValues(new Uint32Array(1))[0] % 100000000,
+      ).padStart(8, '0');
       const sealed = await keys.encrypt(code, signInCodeAad(address));
       const expires_at = later(CODE_TTL);
       await adapter.run('DELETE FROM sign_in_codes WHERE expires_at < ?', [
         now(),
       ]);
-      await adapter.run(
+      const created = await adapter.run(
         `INSERT INTO sign_in_codes (email, code_hash, key_id, code_ciphertext, created_at, expires_at, attempts) VALUES (?, ?, ?, ?, ?, ?, 0)
         ON CONFLICT (email) DO UPDATE SET code_hash = excluded.code_hash, key_id = excluded.key_id, code_ciphertext = excluded.code_ciphertext,
-          created_at = excluded.created_at, expires_at = excluded.expires_at, attempts = 0`,
+          created_at = excluded.created_at, expires_at = excluded.expires_at, attempts = 0
+          WHERE sign_in_codes.expires_at <= ? OR sign_in_codes.attempts >= ?`,
         [
           address,
-          await hash(code),
+          // No hash of the code is kept (see deleteSignInCode); the column stays because an applied migration is never edited.
+          '',
           sealed.keyId,
           sealed.ciphertext,
           now(),
           expires_at,
+          now(),
+          MAX_CODE_ATTEMPTS,
         ],
       );
-      return { code, expires_at };
+      return changed(created) > 0 ? { code, expires_at } : null;
+    },
+    // Removes the code just created (a failed email), but not one that has replaced it since.
+    async discardSignInCode(email, code) {
+      await deleteSignInCode(emailOf(email), code);
     },
     async verifySignInCode(email, code) {
       if (typeof code !== 'string' || !code) return false;
@@ -2674,14 +2814,7 @@ export function createStore(adapter, { keyRing, extend } = {}) {
         )
       )
         return false;
-      return (
-        changed(
-          await adapter.run(
-            'DELETE FROM sign_in_codes WHERE email = ? AND code_hash = ?',
-            [address, await hash(code)],
-          ),
-        ) > 0
-      );
+      return deleteSignInCode(address, code);
     },
     async currentSignInCode(email) {
       const keys = ring();
@@ -2701,7 +2834,7 @@ export function createStore(adapter, { keyRing, extend } = {}) {
       );
     },
     async signIn(email) {
-      const user = await ensureUser(emailOf(email));
+      const user = await ensureUser(adapter, emailOf(email));
       const stamp = now();
       const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
       const expires_at = later(SESSION_MAX);

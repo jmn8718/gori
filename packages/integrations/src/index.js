@@ -8,5 +8,9 @@ import instagram from './instagram/index.js';
 import kakao from './kakao/index.js';
 import naver from './naver/index.js';
 
+const all = [kakaoSearch, dart, gmail, youtube, instagram, kakao, naver];
+// Core's BUILT_IN mark (catalog.js): lets these declare internal features such as triggers.
+for (const integration of all) integration[Symbol.for('gori.built_in')] = true;
+
 export { kakaoSearch, dart, gmail, youtube, instagram, kakao, naver };
-export default [kakaoSearch, dart, gmail, youtube, instagram, kakao, naver];
+export default all;

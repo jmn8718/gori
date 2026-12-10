@@ -3,9 +3,10 @@ import builtIn from '@gorihq/integrations';
 import { useIntegrations } from '../src/catalog.js';
 
 // Installs the built-ins with only `open` public (custom MCP included when listed), as gori.config.js would; with `t`, the
-// all-public default comes back after the test.
-export function onlyPublic(open, t) {
+// all-public default comes back after the test. `more` adds config keys (dynamicIntegrations).
+export function onlyPublic(open, t, more) {
   useIntegrations({
+    ...more,
     defaultAccess: 'private',
     mcp: open.includes('mcp') ? 'public' : 'private',
     integrations: builtIn.map((integration) =>

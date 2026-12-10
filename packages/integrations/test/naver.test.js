@@ -11,17 +11,15 @@ import {
 const run = (input, fetcher) =>
   runNaver('naver.get_profile', input, 'nv-token', fetcher);
 
-test('parse accepts an empty input with an optional connection and rejects the rest', () => {
+test('parse accepts an empty input and rejects the rest', () => {
   assert.deepEqual(parseNaverInput('naver.get_profile', {}), {
     input: {},
-    connection: undefined,
   });
-  assert.deepEqual(
-    parseNaverInput('naver.get_profile', { connection: ' me ' }),
-    { input: {}, connection: 'me' },
-  );
   assert.equal(parseNaverInput('naver.get_profile', { x: 1 }), null);
-  assert.equal(parseNaverInput('naver.get_profile', { connection: '' }), null);
+  assert.equal(
+    parseNaverInput('naver.get_profile', { connection: 'me' }),
+    null,
+  );
   assert.equal(parseNaverInput('naver.get_profile', null), null);
   assert.equal(parseNaverInput('naver.nope', {}), null);
 });
@@ -138,7 +136,6 @@ test('create_calendar_event is a write tool', () => {
 test('create_calendar_event validates input', () => {
   assert.deepEqual(parseNaverInput('naver.create_calendar_event', when), {
     input: when,
-    connection: undefined,
   });
   for (const bad of [
     {},

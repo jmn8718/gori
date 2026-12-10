@@ -68,7 +68,7 @@ async function setup(t) {
   };
   const signIn = async (email) => {
     await call('POST', 'sign-in', { body: { email } });
-    const code = /\b(\d{6})\b/.exec(sent.at(-1).Text)[1];
+    const code = /\b(\d{8})\b/.exec(sent.at(-1).Text)[1];
     return (
       await call('POST', 'sign-in/verify', { body: { email, code } })
     ).headers
@@ -101,7 +101,20 @@ async function setup(t) {
       approver: 'members',
       ...extra,
     });
-  return { store, ws, other, user, key, apiKey, hold, call, signIn, dart };
+  return {
+    store,
+    ws,
+    other,
+    user,
+    key,
+    apiKey,
+    hold,
+    call,
+    signIn,
+    dart,
+    handle,
+    sent,
+  };
 }
 const path = (ws, id = '', action = '') =>
   `workspaces/${ws.id}/approvals${id ? `/${id}` : ''}${action ? `/${action}` : ''}`;
@@ -371,4 +384,102 @@ test('member decisions reach the workspace webhook like link decisions', async (
       .toSorted(),
     ['approval.approved', 'approval.denied'],
   );
+});
+
+// #48: someone is told when a write waits.
+test('a held write on a saved key queues approval.requested and emails every member the dashboard link', async (t) => {
+  const { store, ws, apiKey, handle, sent } = await setup(t);
+  await store.addMember(ws.id, 'two@acme.test', { addedBy: 'admin-key' });
+  await store.putWebhookSubscription(ws.id, {
+    url: 'https://hooks.example.com/',
+    events: ['approval.requested'],
+    secret: 'whsec_c2VjcmV0',
+  });
+  const events = [];
+  const enqueue = store.enqueueWebhookEvent.bind(store);
+  store.enqueueWebhookEvent = (event) => {
+    events.push(event.payload);
+    return enqueue(event);
+  };
+  const background = [];
+  const response = await handle(
+    new Request(`${ORIGIN}/v1/tools/${KEYED}/execute`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${apiKey.token}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'held-1',
+      },
+      body: JSON.stringify({ input: INPUT }),
+    }),
+    { waitUntil: (promise) => background.push(promise) },
+  );
+  await Promise.all(background);
+  assert.equal(response.status, 202);
+  const body = await response.json();
+  assert.equal(body.approver, 'members');
+  assert.deepEqual(
+    (await store.listWebhookDeliveries(ws.id)).map((row) => row.event_type),
+    ['approval.requested'],
+  );
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'approval.requested');
+  assert.deepEqual(events[0].data, {
+    workspace_id: ws.id,
+    approval_id: body.approval_id,
+    tool_id: KEYED,
+    user_id: '',
+    status: 'pending',
+    approver: 'members',
+    expires_at: body.expires_at,
+  });
+  assert.deepEqual(sent.map((mail) => mail.To[0].Email).toSorted(), [
+    'me@acme.test',
+    'two@acme.test',
+  ]);
+  for (const mail of sent) {
+    assert.ok(mail.Text.includes(body.approval_url));
+    assert.ok(mail.Text.includes(KEYED));
+    assert.ok(!JSON.stringify(mail).includes(INPUT.corp_code));
+  }
+  // A second write held while the first still waits sends its event but no more email.
+  const again = await handle(
+    new Request(`${ORIGIN}/v1/tools/${KEYED}/execute`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${apiKey.token}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'held-2',
+      },
+      body: JSON.stringify({ input: INPUT }),
+    }),
+    { waitUntil: (promise) => background.push(promise) },
+  );
+  await Promise.all(background);
+  assert.equal(again.status, 202);
+  assert.equal(events.length, 2);
+  assert.equal(sent.length, 2);
+  // Once nothing older waits, the next held write is announced again.
+  await store.settleApproval(ws.id, body.approval_id, {
+    from: 'pending',
+    to: 'denied',
+  });
+  await store.settleApproval(ws.id, (await again.json()).approval_id, {
+    from: 'pending',
+    to: 'denied',
+  });
+  await handle(
+    new Request(`${ORIGIN}/v1/tools/${KEYED}/execute`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${apiKey.token}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'held-3',
+      },
+      body: JSON.stringify({ input: INPUT }),
+    }),
+    { waitUntil: (promise) => background.push(promise) },
+  );
+  await Promise.all(background);
+  assert.equal(sent.length, 4);
 });

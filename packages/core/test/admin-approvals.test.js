@@ -94,12 +94,13 @@ test('a member sets and reads a tool policy, and the change is audited', async (
     (await service.getToolPolicies(member, ws.id)).policies[0].approval,
     'required',
   );
-  const [latest, first] = await audits('approval_policy.set');
+  // Both events can land in the same millisecond, and audit ids are random, so their order is not fixed: each is found by its change.
+  const events = (await audits('approval_policy.set')).map((e) => e.details);
   assert.deepEqual(
-    [first.details, latest.details],
+    events.sort((a, b) => String(a.from).localeCompare(String(b.from))),
     [
-      { tool_id: TOOL, from: null, to: 'none' },
       { tool_id: TOOL, from: 'none', to: null },
+      { tool_id: TOOL, from: null, to: 'none' },
     ],
   );
 });
@@ -276,14 +277,14 @@ test('the audit event records tool_id * with old and new values', async (t) => {
   const { service, ws, member, audits } = await setup(t);
   await service.setApprovalDefault(member, ws.id, { approval: 'required' });
   await service.setApprovalDefault(member, ws.id, { approval: null });
-  const [latest, first] = await audits('approval_policy.set');
-  assert.deepEqual(
-    [first.details, latest.details],
-    [
-      { tool_id: '*', from: null, to: 'required' },
-      { tool_id: '*', from: 'required', to: null },
-    ],
-  );
+  // Both events can share a millisecond, and then their order is the ids' (random), so compare them in a fixed order.
+  const details = (await audits('approval_policy.set'))
+    .map((event) => event.details)
+    .sort((a, b) => (a.from === null ? -1 : b.from === null ? 1 : 0));
+  assert.deepEqual(details, [
+    { tool_id: '*', from: null, to: 'required' },
+    { tool_id: '*', from: 'required', to: null },
+  ]);
 });
 
 test('instance_default reflects GORI_APPROVAL_DEFAULT', async (t) => {

@@ -1,4 +1,5 @@
 import { allowedIntegrations } from './plugins.js';
+import { sameSecret } from './admin/auth.js';
 const json = (data, status, headers) =>
   Response.json(data, { status, headers });
 
@@ -15,7 +16,10 @@ export async function resolvePrincipal(
   if (!env.GORI_API_KEY && !store)
     return { response: json({ error: 'service_not_configured' }, 503) };
   const header = request.headers.get('authorization') ?? '';
-  if (env.GORI_API_KEY && header === `Bearer ${env.GORI_API_KEY}`) {
+  if (
+    env.GORI_API_KEY &&
+    (await sameSecret(header, `Bearer ${env.GORI_API_KEY}`))
+  ) {
     // The operator is not a workspace: it may use every public integration (never a private one), always with the platform keys.
     return {
       principal: {

@@ -375,13 +375,14 @@ export function fakeStore({ app = GOOGLE_APP, maxConnections = null } = {}) {
       const c = connections.get(id);
       if (!c || c.workspaceId !== workspaceId || c.token_version !== version)
         return false;
-      c.tokens = tokens;
+      Object.assign(c, { tokens, status: 'active', last_error_code: null });
       c.token_version += 1;
       return true;
     },
-    markConnection: async (workspaceId, id, status, code) => {
+    markConnection: async (workspaceId, id, status, code, version) => {
       const c = connections.get(id);
       if (!c || c.status === status) return false;
+      if (version !== undefined && c.token_version !== version) return false;
       Object.assign(c, { status, last_error_code: code });
       return true;
     },

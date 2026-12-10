@@ -96,7 +96,7 @@ test('without a webhook the card offers the form; saving shows the secret once a
   );
   assert.match(card.textContent, /No webhook yet/);
   assert.equal(card.querySelector('[data-action=test-webhook]'), null);
-  assert.equal(card.querySelectorAll('input[data-event]:checked').length, 6);
+  assert.equal(card.querySelectorAll('input[data-event]:checked').length, 9);
   for (const box of card.querySelectorAll('input[data-event]'))
     box.checked = box.getAttribute('data-event') === 'connection.expired';
   fill(

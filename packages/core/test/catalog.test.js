@@ -402,6 +402,10 @@ test('the startup config sets each integration public or private: defaultAccess,
     ],
     [{ mcp: 'off', integrations: [] }, /mcp must be public or private/],
     [
+      { dynamicIntegrations: 'yes', integrations: [] },
+      /dynamicIntegrations must be true or false/,
+    ],
+    [
       { integrations: [{ integration: dart, access: 'restricted' }] },
       /access must be public or private/,
     ],

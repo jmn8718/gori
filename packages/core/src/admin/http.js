@@ -23,14 +23,15 @@ export const STATUS = {
   name_taken: 409,
   mcp_server_unavailable: 502,
   webhook_not_found: 404,
+  trigger_instance_not_found: 404,
 };
 
-const respond = (data, status = 200, headers = {}) =>
+export const respond = (data, status = 200, headers = {}) =>
   Response.json(data, {
     status,
     headers: { 'cache-control': 'no-store', ...headers },
   });
-const fail = (error, status, message) =>
+export const fail = (error, status, message) =>
   respond(message ? { error, message } : { error }, status);
 
 // Each route: method, path pattern (":name" captures one segment), whether it reads a JSON body, and the service call.
@@ -71,97 +72,7 @@ const ROUTES = [
     ({ service, principal, params, body }) =>
       service.setQuota(principal, params.id, body),
   ],
-  [
-    'GET',
-    'workspaces/:id/keys',
-    ({ service, principal, params }) =>
-      service.listApiKeys(principal, params.id),
-  ],
-  [
-    'POST',
-    'workspaces/:id/keys',
-    { body: true, created: true },
-    ({ service, principal, params, body }) =>
-      service.createApiKey(principal, params.id, body),
-  ],
-  [
-    'DELETE',
-    'workspaces/:id/keys/:keyId',
-    ({ service, principal, params }) =>
-      service.revokeApiKey(principal, params.id, params.keyId),
-  ],
-  [
-    'GET',
-    'workspaces/:id/credentials',
-    ({ service, principal, params }) =>
-      service.listCredentials(principal, params.id),
-  ],
-  [
-    'POST',
-    'workspaces/:id/credentials',
-    { body: true, created: true },
-    ({ service, principal, params, body }) =>
-      service.addCredentials(principal, params.id, body),
-  ],
-  [
-    'PATCH',
-    'workspaces/:id/credentials/:credential',
-    { body: true },
-    ({ service, principal, params, body }) =>
-      service.updateCredentials(principal, params.id, params.credential, body),
-  ],
-  [
-    'DELETE',
-    'workspaces/:id/credentials/:credential',
-    ({ service, principal, params }) =>
-      service.deleteCredentials(principal, params.id, params.credential),
-  ],
-  [
-    'GET',
-    'workspaces/:id/oauth-apps',
-    ({ service, principal, params }) =>
-      service.listWorkspaceOAuthApps(principal, params.id),
-  ],
-  [
-    'PUT',
-    'workspaces/:id/oauth-apps/:provider',
-    { body: true },
-    ({ service, principal, params, body }) =>
-      service.setWorkspaceOAuthApp(principal, params.id, params.provider, body),
-  ],
-  [
-    'DELETE',
-    'workspaces/:id/oauth-apps/:provider',
-    ({ service, principal, params }) =>
-      service.deleteWorkspaceOAuthApp(principal, params.id, params.provider),
-  ],
-  [
-    'GET',
-    'workspaces/:id/mcp-servers',
-    ({ service, principal, params }) =>
-      service.listMcpServers(principal, params.id),
-  ],
-  [
-    'POST',
-    'workspaces/:id/mcp-servers',
-    { body: true, created: true },
-    ({ service, principal, params, body }) =>
-      service.createMcpServer(principal, params.id, body),
-  ],
-  [
-    'PATCH',
-    'workspaces/:id/mcp-servers/:serverId',
-    { body: true },
-    ({ service, principal, params, body }) =>
-      service.updateMcpServer(principal, params.id, params.serverId, body),
-  ],
-  [
-    'DELETE',
-    'workspaces/:id/mcp-servers/:serverId',
-    ({ service, principal, params }) =>
-      service.deleteMcpServer(principal, params.id, params.serverId),
-  ],
-  ...webhookRoutes(),
+  ...workspaceRoutes(),
   [
     'GET',
     'integrations',
@@ -187,18 +98,6 @@ const ROUTES = [
       service.deletePlatformKey(principal, params.id),
   ],
   [
-    'PUT',
-    'workspaces/:id/integrations/:provider',
-    { body: true },
-    ({ service, principal, params, body }) =>
-      service.setWorkspaceIntegration(
-        principal,
-        params.id,
-        params.provider,
-        body,
-      ),
-  ],
-  [
     'GET',
     'oauth/providers',
     ({ service, principal }) => service.listOAuthProviders(principal),
@@ -217,64 +116,6 @@ const ROUTES = [
       service.deleteOAuthProvider(principal, params.provider),
   ],
   [
-    'GET',
-    'workspaces/:id/connections',
-    ({ service, principal, params }) =>
-      service.listConnections(principal, params.id),
-  ],
-  [
-    'POST',
-    'workspaces/:id/connections/start',
-    { body: true },
-    ({ service, principal, params, body }) =>
-      service.startConnection(principal, params.id, body),
-  ],
-  [
-    'PATCH',
-    'workspaces/:id/connections/:connectionId',
-    { body: true },
-    ({ service, principal, params, body }) =>
-      service.updateConnection(principal, params.id, params.connectionId, body),
-  ],
-  [
-    'PUT',
-    'workspaces/:id/connections/:connectionId/approval-signin',
-    { body: true },
-    ({ service, principal, params, body }) =>
-      service.setConnectionApprovalSignin(
-        principal,
-        params.id,
-        params.connectionId,
-        body,
-      ),
-  ],
-  [
-    'GET',
-    'workspaces/:id/tool-policies',
-    ({ service, principal, params }) =>
-      service.getToolPolicies(principal, params.id),
-  ],
-  [
-    'PUT',
-    'workspaces/:id/tool-policies/:toolId',
-    { body: true },
-    ({ service, principal, params, body }) =>
-      service.setToolPolicy(principal, params.id, params.toolId, body),
-  ],
-  [
-    'PUT',
-    'workspaces/:id/approval-default',
-    { body: true },
-    ({ service, principal, params, body }) =>
-      service.setApprovalDefault(principal, params.id, body),
-  ],
-  [
-    'DELETE',
-    'workspaces/:id/connections/:connectionId',
-    ({ service, principal, params }) =>
-      service.deleteConnection(principal, params.id, params.connectionId),
-  ],
-  [
     'PATCH',
     'workspaces/:id',
     { body: true },
@@ -287,23 +128,11 @@ const ROUTES = [
     ({ service, principal }) => service.rotateCredentials(principal),
   ],
   [
-    'GET',
-    'workspaces/:id/members',
-    ({ service, principal, params }) =>
-      service.listMembers(principal, params.id),
-  ],
-  [
     'POST',
     'workspaces/:id/members',
     { body: true, created: true },
     ({ service, principal, params, body }) =>
       service.addMember(principal, params.id, body),
-  ],
-  [
-    'DELETE',
-    'workspaces/:id/members/:userId',
-    ({ service, principal, params }) =>
-      service.removeMember(principal, params.id, params.userId),
   ],
   [
     'POST',
@@ -316,12 +145,6 @@ const ROUTES = [
         workspaceId: params.id,
         lang: body?.lang,
       }),
-  ],
-  [
-    'DELETE',
-    'workspaces/:id/invites/:inviteId',
-    ({ service, principal, params }) =>
-      service.revokeInvite(principal, params.id, params.inviteId),
   ],
   [
     'GET',
@@ -369,6 +192,227 @@ export function toRoute([method, pattern, options, handler]) {
     ...(handler ? options : {}),
     handler: handler ?? options,
   };
+}
+
+// The workspace routes that are the same under /v1/admin and /v1/dashboard: both run on the admin service, which lets a member reach
+// only its own workspaces. `created` marks a 201 under /v1/admin; /v1/dashboard answers 200 for the same call (docs/api.md).
+export function workspaceRoutes() {
+  return [
+    [
+      'GET',
+      'workspaces/:id/keys',
+      ({ service, principal, params }) =>
+        service.listApiKeys(principal, params.id),
+    ],
+    [
+      'POST',
+      'workspaces/:id/keys',
+      { body: true, created: true },
+      ({ service, principal, params, body }) =>
+        service.createApiKey(principal, params.id, body),
+    ],
+    [
+      'DELETE',
+      'workspaces/:id/keys/:keyId',
+      ({ service, principal, params }) =>
+        service.revokeApiKey(principal, params.id, params.keyId),
+    ],
+    [
+      'GET',
+      'workspaces/:id/credentials',
+      ({ service, principal, params }) =>
+        service.listCredentials(principal, params.id),
+    ],
+    [
+      'POST',
+      'workspaces/:id/credentials',
+      { body: true, created: true },
+      ({ service, principal, params, body }) =>
+        service.addCredentials(principal, params.id, body),
+    ],
+    [
+      'PATCH',
+      'workspaces/:id/credentials/:credential',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.updateCredentials(
+          principal,
+          params.id,
+          params.credential,
+          body,
+        ),
+    ],
+    [
+      'DELETE',
+      'workspaces/:id/credentials/:credential',
+      ({ service, principal, params }) =>
+        service.deleteCredentials(principal, params.id, params.credential),
+    ],
+    [
+      'GET',
+      'workspaces/:id/oauth-apps',
+      ({ service, principal, params }) =>
+        service.listWorkspaceOAuthApps(principal, params.id),
+    ],
+    [
+      'PUT',
+      'workspaces/:id/oauth-apps/:provider',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.setWorkspaceOAuthApp(
+          principal,
+          params.id,
+          params.provider,
+          body,
+        ),
+    ],
+    [
+      'DELETE',
+      'workspaces/:id/oauth-apps/:provider',
+      ({ service, principal, params }) =>
+        service.deleteWorkspaceOAuthApp(principal, params.id, params.provider),
+    ],
+    [
+      'GET',
+      'workspaces/:id/mcp-servers',
+      ({ service, principal, params }) =>
+        service.listMcpServers(principal, params.id),
+    ],
+    [
+      'POST',
+      'workspaces/:id/mcp-servers',
+      { body: true, created: true },
+      ({ service, principal, params, body }) =>
+        service.createMcpServer(principal, params.id, body),
+    ],
+    [
+      'PATCH',
+      'workspaces/:id/mcp-servers/:serverId',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.updateMcpServer(principal, params.id, params.serverId, body),
+    ],
+    [
+      'DELETE',
+      'workspaces/:id/mcp-servers/:serverId',
+      ({ service, principal, params }) =>
+        service.deleteMcpServer(principal, params.id, params.serverId),
+    ],
+    [
+      'PUT',
+      'workspaces/:id/integrations/:provider',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.setWorkspaceIntegration(
+          principal,
+          params.id,
+          params.provider,
+          body,
+        ),
+    ],
+    [
+      'GET',
+      'workspaces/:id/connections',
+      ({ service, principal, params }) =>
+        service.listConnections(principal, params.id),
+    ],
+    [
+      'POST',
+      'workspaces/:id/connections/start',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.startConnection(principal, params.id, body),
+    ],
+    [
+      'PATCH',
+      'workspaces/:id/connections/:connectionId',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.updateConnection(
+          principal,
+          params.id,
+          params.connectionId,
+          body,
+        ),
+    ],
+    [
+      'PUT',
+      'workspaces/:id/connections/:connectionId/approval-signin',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.setConnectionApprovalSignin(
+          principal,
+          params.id,
+          params.connectionId,
+          body,
+        ),
+    ],
+    [
+      'GET',
+      'workspaces/:id/tool-policies',
+      ({ service, principal, params }) =>
+        service.getToolPolicies(principal, params.id),
+    ],
+    [
+      'PUT',
+      'workspaces/:id/tool-policies/:toolId',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.setToolPolicy(principal, params.id, params.toolId, body),
+    ],
+    [
+      'PUT',
+      'workspaces/:id/approval-default',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.setApprovalDefault(principal, params.id, body),
+    ],
+    [
+      'DELETE',
+      'workspaces/:id/connections/:connectionId',
+      ({ service, principal, params }) =>
+        service.deleteConnection(principal, params.id, params.connectionId),
+    ],
+    [
+      'GET',
+      'workspaces/:id/members',
+      ({ service, principal, params }) =>
+        service.listMembers(principal, params.id),
+    ],
+    [
+      'DELETE',
+      'workspaces/:id/members/:userId',
+      ({ service, principal, params }) =>
+        service.removeMember(principal, params.id, params.userId),
+    ],
+    [
+      'DELETE',
+      'workspaces/:id/invites/:inviteId',
+      ({ service, principal, params }) =>
+        service.revokeInvite(principal, params.id, params.inviteId),
+    ],
+    ...webhookRoutes(),
+    ...triggerRoutes(),
+  ];
+}
+
+// A workspace's trigger instances (#13), the same under /v1/admin and /v1/dashboard: list them all, and enable or disable one.
+export function triggerRoutes() {
+  return [
+    [
+      'GET',
+      'workspaces/:id/triggers',
+      ({ service, principal, params }) =>
+        service.listTriggers(principal, params.id),
+    ],
+    [
+      'PATCH',
+      'workspaces/:id/triggers/:triggerId',
+      { body: true },
+      ({ service, principal, params, body }) =>
+        service.setTriggerStatus(principal, params.id, params.triggerId, body),
+    ],
+  ];
 }
 
 // The workspace webhook routes (#37), the same under /v1/admin and /v1/dashboard. DELETE answers 204.
@@ -463,30 +507,53 @@ export async function handleAdmin(
   const principal = await resolvePrincipal(request, env);
   if (!principal) return fail('unauthorized', 401);
 
-  const segments = segmentsOf(url.pathname.slice('/v1/admin/'.length));
+  const found = findRoute(
+    [...ROUTES, ...part('routes', 'admin').map(toRoute)],
+    url.pathname.slice('/v1/admin/'.length),
+    request.method,
+  );
+  if (found instanceof Response) return found;
+  if (
+    found.route.body &&
+    !(request.headers.get('content-type') ?? '')
+      .toLowerCase()
+      .startsWith('application/json')
+  )
+    return fail('unsupported_media_type', 415);
+  return runRoute(request, found, {
+    context: { env, store, mailer, log, waitUntil, service, principal },
+    created: 201,
+    name: 'admin',
+    log,
+  });
+}
+
+// The route for a path under a base and a method, as { route, params }, or the 404 / 405 Response.
+export function findRoute(routes, rest, method) {
+  const segments = segmentsOf(rest);
   const candidates = segments
-    ? [...ROUTES, ...part('routes', 'admin').map(toRoute)]
+    ? routes
         .map((route) => ({ route, params: match(route, segments) }))
         .filter(({ params }) => params)
     : [];
   if (!candidates.length) return fail('not_found', 404);
-  const chosen = candidates.find(
-    ({ route }) => route.method === request.method,
-  );
-  if (!chosen)
-    return respond({ error: 'method_not_allowed' }, 405, {
+  return (
+    candidates.find(({ route }) => route.method === method) ??
+    respond({ error: 'method_not_allowed' }, 405, {
       allow: candidates.map(({ route }) => route.method).join(', '),
-    });
+    })
+  );
+}
 
-  const { route, params } = chosen;
+// Runs a found route: reads its JSON body, calls the handler with `context` plus { params, query, body }, and maps the result and
+// errors. `created` is the status of a route marked `created`; `status` maps error codes; `name` prefixes the failure log line.
+export async function runRoute(
+  request,
+  { route, params },
+  { context, created = 200, status = STATUS, name, log },
+) {
   let body;
   if (route.body) {
-    if (
-      !(request.headers.get('content-type') ?? '')
-        .toLowerCase()
-        .startsWith('application/json')
-    )
-      return fail('unsupported_media_type', 415);
     // Same 4096-byte cap the Node adapter enforces; the Worker has no other limit in front of this handler.
     const read = await readJsonBody(request, 4096);
     if (read.error) return fail(read.error, read.status);
@@ -494,30 +561,24 @@ export async function handleAdmin(
   }
   try {
     const result = await route.handler({
-      env,
-      store,
-      mailer,
-      log,
-      waitUntil,
-      service,
-      principal,
+      ...context,
       params,
-      query: Object.fromEntries(url.searchParams),
+      query: Object.fromEntries(new URL(request.url).searchParams),
       body,
     });
     return result instanceof Response
       ? result
-      : respond(result, route.created ? 201 : 200);
+      : respond(result, route.created ? created : 200);
   } catch (error) {
     if (error instanceof AdminError)
       return fail(
         error.code,
-        error.status ?? STATUS[error.code] ?? 400,
+        error.status ?? status[error.code] ?? 400,
         error.message,
       );
-    // Log the route pattern and error name only: never the message, path ids or body, which may hold secrets.
+    // Log the route pattern and error name only: never the message, path ids or body, which may hold secrets, codes or tokens.
     log(
-      `admin_request_failed method=${route.method} route=${route.segments.join('/')} error=${error?.name ?? 'Error'}`,
+      `${name}_request_failed method=${route.method} route=${route.segments.join('/')} error=${error?.name ?? 'Error'}`,
     );
     // A key that was saved but could not be audited has no reachable token: record which one, so it can be revoked.
     if (error?.result?.id)

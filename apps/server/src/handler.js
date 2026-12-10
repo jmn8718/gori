@@ -3,17 +3,18 @@
 import { DASHBOARD_PATH } from '@gorihq/core/dashboard';
 import { createHandler as createCoreHandler } from '@gorihq/core/handler';
 import { useIntegrations } from '@gorihq/core/catalog';
-import config from '../../../gori.config.js';
+import repositoryConfig from '../../../gori.config.js';
 import { createAdmin } from '@gorihq/storage/admin';
 import { createStaticHandler } from './static.js';
 
 // Installed on import: index.js checks GORI_RATE_LIMITS against the integrations' providers before it builds the handler.
-useIntegrations(config);
+useIntegrations(repositoryConfig);
 
 const DEFAULT_PUBLIC_DIR = new URL('../../dashboard/public/', import.meta.url);
 
 // `plugins` (core plugins.js) and `dashboards` ({ admin?, member? }: static handlers tried before the dashboard's own files, which
-// serve a plugin's screens) are for a deployment built on core; core passes neither.
+// serve a plugin's screens) are for a deployment built on core; core passes neither. `config` is the startup config, the
+// repository's gori.config.js when omitted.
 export function createHandler(
   env,
   {
@@ -23,6 +24,7 @@ export function createHandler(
     catalog,
     plugins,
     dashboards = {},
+    config = repositoryConfig,
   } = {},
 ) {
   const first = (extra, own) =>

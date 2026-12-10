@@ -18,25 +18,21 @@ const urlOf = (fetcher, index = 0) => new URL(fetcher.calls[index].url);
 test("parse accepts each tool's input and rejects invalid values", () => {
   assert.deepEqual(parse('get_profile', {}), {
     input: {},
-    connection: undefined,
   });
   assert.equal(parse('get_profile', { extra: 1 }), null);
   assert.equal(parse('list_calendars', { extra: 1 }), null);
   const range = { from: '2026-12-01T00:00:00Z', to: '2026-12-08T00:00:00Z' };
   assert.deepEqual(parse('list_calendar_events', range), {
     input: { ...range, max_results: 50 },
-    connection: undefined,
   });
   assert.deepEqual(
     parse('list_calendar_events', {
       ...range,
       calendar_id: 'primary',
       max_results: 100,
-      connection: ' me ',
     }),
     {
       input: { ...range, calendar_id: 'primary', max_results: 100 },
-      connection: 'me',
     },
   );
   assert.ok(
@@ -57,7 +53,7 @@ test("parse accepts each tool's input and rejects invalid values", () => {
     { ...range, max_results: 101 },
     { ...range, calendar_id: '' },
     { ...range, unknown: 1 },
-    { ...range, connection: '' },
+    { ...range, connection: 'me' },
   ])
     assert.equal(parse('list_calendar_events', bad), null, JSON.stringify(bad));
   assert.equal(parseKakaoInput('kakao.nope', {}), null);
@@ -349,7 +345,6 @@ test('write tools are catalogued as writes with their scopes', () => {
 test('parse validates the write tools', () => {
   assert.deepEqual(parse('send_to_me', { text: 'hi' }), {
     input: { text: 'hi' },
-    connection: undefined,
   });
   assert.ok(
     parse('send_to_me', {

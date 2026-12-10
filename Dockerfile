@@ -15,6 +15,8 @@ COPY packages/storage/src ./packages/storage/src
 COPY packages/storage/migrations ./packages/storage/migrations
 COPY apps/server/src ./apps/server/src
 COPY apps/dashboard/public ./apps/dashboard/public
+# The SQLite file lives here; a volume mounted on it takes this owner.
+RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 ENV NODE_ENV=production
 EXPOSE 3000

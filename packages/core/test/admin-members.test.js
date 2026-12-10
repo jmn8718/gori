@@ -65,7 +65,7 @@ test('the operator adds a member directly, who can then sign in', async (t) => {
     list.body.members.map((m) => [m.email, m.added_by, m.code]),
     [['new@x.test', 'admin-key', null]],
   );
-  await store.createSignInCode('new@x.test');
+  await store.createSignInCodeIfNone('new@x.test');
   assert.equal(await store.hasOpenInvite('new@x.test'), false);
   assert.equal((await store.listUserWorkspaces(added.body.user_id)).length, 1);
 });
@@ -83,8 +83,8 @@ test('the members view shows current codes for members and invitees, and the inv
     /^https:\/\/gori\.test\/dashboard\/#\/invite\//,
   );
   assert.equal(sent.length, 1);
-  const { code: memberCode } = await store.createSignInCode('m@x.test');
-  const { code: inviteeCode } = await store.createSignInCode('i@x.test');
+  const { code: memberCode } = await store.createSignInCodeIfNone('m@x.test');
+  const { code: inviteeCode } = await store.createSignInCodeIfNone('i@x.test');
   const { members, invites } = (await call('GET', `workspaces/${w.id}/members`))
     .body;
   assert.equal(members[0].code.code, memberCode);
@@ -129,7 +129,7 @@ test('with email off the invite link is logged in development; audit has no code
     email: 'i@x.test',
   });
   assert.ok(logs.some((line) => line.includes(invite.body.url)));
-  const { code } = await store.createSignInCode('m@x.test');
+  const { code } = await store.createSignInCodeIfNone('m@x.test');
   const audit = JSON.stringify((await call('GET', 'audit')).body);
   assert.match(audit, /workspace\.member\.add/);
   assert.ok(!audit.includes(code));

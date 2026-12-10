@@ -30,13 +30,27 @@ const search =
         redirect: 'error',
         signal: AbortSignal.timeout(10000),
       });
-      if (!response.ok)
+      const failed = {
+        status: 502,
+        error: 'provider_error',
+        providerAttempts: 1,
+      };
+      if (response.status === 429)
         return {
-          status: response.status === 429 ? 429 : 502,
-          error: 'provider_error',
+          status: 429,
+          error: 'provider_rate_limited',
           providerAttempts: 1,
         };
-      return { status: 200, data: await response.json(), providerAttempts: 1 };
+      if (!response.ok) return failed;
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        return failed;
+      }
+      return data && typeof data === 'object' && !Array.isArray(data)
+        ? { status: 200, data, providerAttempts: 1 }
+        : failed;
     } catch {
       return {
         status: 502,

@@ -28,11 +28,15 @@ export function parseTime(value, now = new Date()) {
     );
   if (typeof value !== 'string') throw bad();
   const relative = /^(\d+)([dh])$/.exec(value);
-  if (relative)
-    return new Date(
+  if (relative) {
+    const time = new Date(
       now.getTime() -
         Number(relative[1]) * (relative[2] === 'd' ? 86400000 : 3600000),
-    ).toISOString();
+    );
+    // A count too large for a Date (200000000d) is a bad value, not a crash.
+    if (Number.isNaN(time.getTime())) throw bad();
+    return time.toISOString();
+  }
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     const time = new Date(`${value}T00:00:00.000Z`);
     // Round-tripping rejects impossible dates such as 2026-02-30, which Date would roll over.

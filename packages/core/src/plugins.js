@@ -14,6 +14,8 @@
 //   integrations({ workspaceId, store }) -> integration ids
 //                  Integrations the workspace may use besides the config's public ones (catalog.js publicIntegrations). It only adds,
 //                  so it opens a private one and cannot close a public one, and it is never asked for the operator key.
+//                  Asked only when the startup config sets dynamicIntegrations: true (catalog.js); otherwise never called, so a
+//                  deployment whose plugins open nothing pays no lookup per request.
 //   openWorkspace({ principal, workspaceId, store }) -> boolean
 //                  true lets a signed-in member open a workspace core would not (core: its members only).
 //   permits({ principal, action, workspaceId, store }) -> boolean
@@ -50,7 +52,7 @@
 //   store: { extend, migrations }
 //                  @gorihq/storage's createStore `extend` and extra migration folders; storeOptions(plugins) merges every plugin's.
 import { isIntegration } from './integrations.js';
-import { publicIntegrations } from './catalog.js';
+import { dynamicIntegrations, publicIntegrations } from './catalog.js';
 
 const NAME = /^[a-z][a-z0-9_-]*$/;
 // shortcut: one plugin list per process, like the catalog (catalog.js), read through plugins() rather than threaded through every
@@ -81,9 +83,14 @@ export async function limitsFor(workspaceId, store, env, defaults) {
   return limits;
 }
 
-// The config's public integrations plus what plugins open to the workspace. The operator (workspaceId null) gets only the public ones.
+// The config's public integrations plus, when the config sets dynamicIntegrations, what plugins open to the workspace.
+// The operator (workspaceId null) gets only the public ones.
 export async function allowedIntegrations(store, workspaceId) {
-  if (workspaceId == null || !installed.some((plugin) => plugin.integrations))
+  if (
+    !dynamicIntegrations ||
+    workspaceId == null ||
+    !installed.some((plugin) => plugin.integrations)
+  )
     return [...publicIntegrations];
   const open = new Set(publicIntegrations);
   for (const plugin of installed) {

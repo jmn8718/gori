@@ -1,3 +1,5 @@
+import { hex, sha256 } from './oauth/flow.js';
+
 // Whether a tool only reads. Built-ins declare `access`; a custom tool is a read only when its server says readOnlyHint: true.
 export const accessOf = (tool) =>
   tool.server
@@ -44,9 +46,5 @@ const canonical = (value, top = false) => {
 
 // SHA-256 hex of the tool and its canonical input; the only request data a key stores.
 export async function fingerprintOf(toolId, input) {
-  const bytes = new TextEncoder().encode(
-    JSON.stringify([toolId, canonical(input, true)]),
-  );
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return hex(await sha256(JSON.stringify([toolId, canonical(input, true)])));
 }

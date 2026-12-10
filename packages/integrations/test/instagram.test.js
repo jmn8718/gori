@@ -61,12 +61,10 @@ const unix = (date) =>
 test("parse accepts each tool's input and rejects extras and out-of-range values", () => {
   assert.deepEqual(parse('get_profile', {}), {
     input: {},
-    connection: undefined,
   });
   assert.equal(parse('get_profile', { extra: 1 }), null);
   assert.deepEqual(parse('list_media', {}), {
     input: { max_results: 10 },
-    connection: undefined,
   });
   assert.deepEqual(
     parse('list_media', {
@@ -127,11 +125,7 @@ test("parse accepts each tool's input and rejects extras and out-of-range values
   ]) {
     assert.equal(parse('get_account_insights', bad), null, JSON.stringify(bad));
   }
-  assert.deepEqual(parse('get_media', { id: '1789', connection: ' shop ' }), {
-    input: { id: '1789' },
-    connection: 'shop',
-  });
-  assert.equal(parse('get_media', { id: '1789', connection: '' }), null);
+  assert.equal(parse('get_media', { id: '1789', connection: 'shop' }), null);
   assert.equal(parseInstagramInput('instagram.nope', {}), null);
   assert.equal(parse('get_profile', null), null);
 });
@@ -611,10 +605,32 @@ test('create_post maps a failed container to 422 media_failed and publishes noth
     );
     assert.deepEqual(
       await runW('create_post', { image_url: 'https://x.test/a.jpg' }, fetcher),
-      { status: 422, error: 'media_failed', providerAttempts: 1 },
+      {
+        status: 422,
+        error: 'media_failed',
+        providerAttempts: 1,
+        container_id: '555',
+      },
     );
     assert.deepEqual(paths(fetcher), ['POST /me/media', 'GET /555']);
   }
+});
+
+test('create_post whose media_publish fails after the container is FINISHED returns the container_id', async () => {
+  const fetcher = scriptedFetcher(
+    () => jsonResponse({ id: '555' }),
+    status('FINISHED'),
+    () => new DOMException('timed out', 'TimeoutError'),
+  );
+  assert.deepEqual(
+    await runW('create_post', { image_url: 'https://x.test/a.jpg' }, fetcher),
+    {
+      status: 502,
+      error: 'provider_unavailable',
+      providerAttempts: 1,
+      container_id: '555',
+    },
+  );
 });
 
 test('the publishing limit is 429 provider_rate_limited and provider text is never forwarded', async () => {
@@ -676,7 +692,6 @@ test('get_publishing_limit returns the quota usage and total', async () => {
   assertMatchesSchema(schemaOf('get_publishing_limit'), result.data);
   assert.deepEqual(parse('get_publishing_limit', {}), {
     input: {},
-    connection: undefined,
   });
 });
 

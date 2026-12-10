@@ -62,3 +62,18 @@ export function invitation({ url, name, ko, intro, subject }) {
     html: wrap(...lines.map(esc), `<a href="${esc(url)}">${esc(url)}</a>`).html,
   };
 }
+
+// A write waits for a workspace member (#48). No request carries a language here, so the message is in English and Korean.
+// Never the call's input: only the tool and the dashboard link, which needs a signed-in member.
+export function approvalMessage({ url, workspaceName, toolId }) {
+  const lines = [
+    `An agent in the ${workspaceName} workspace asks to run ${toolId}. It waits for a member's approval and expires soon.`,
+    `${workspaceName} 워크스페이스의 에이전트가 ${toolId} 실행을 요청했습니다. 멤버의 승인을 기다리고 있으며 곧 만료됩니다.`,
+    'Review it on the dashboard / 대시보드에서 확인하세요:',
+  ];
+  return {
+    subject: `Approval needed in ${workspaceName} / 승인 요청`,
+    text: wrap(...lines, url).text,
+    html: wrap(...lines.map(esc), `<a href="${esc(url)}">${esc(url)}</a>`).html,
+  };
+}

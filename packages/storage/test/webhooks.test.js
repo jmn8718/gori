@@ -663,13 +663,22 @@ test('PostgreSQL moves each connection of a changed workspace app only while it 
   assert.deepEqual(calls[3][1].slice(1), ['w1', 'c1', 'google', 'two']);
 });
 
-test('PostgreSQL claims deliveries with a numbered compare-and-set per row', async () => {
+test('PostgreSQL claims deliveries with one numbered UPDATE ... RETURNING', async () => {
   const calls = [];
-  const answers = [{ rows: [{ id: 'msg_1' }] }, { rowCount: 0, rows: [] }];
   const store = createPostgresStore({
     query: async (...args) => {
       calls.push(args);
-      return answers.shift() ?? { rows: [] };
+      return {
+        rows: [
+          {
+            id: 'msg_1',
+            workspace_id: 'w1',
+            event_type: 'e',
+            payload: '{}',
+            attempts: '2',
+          },
+        ],
+      };
     },
   });
   assert.deepEqual(
@@ -678,11 +687,20 @@ test('PostgreSQL claims deliveries with a numbered compare-and-set per row', asy
       untilIso: 'U',
       limit: 20,
     }),
-    [],
+    [
+      {
+        id: 'msg_1',
+        workspace_id: 'w1',
+        event_type: 'e',
+        payload: '{}',
+        attempts: 2,
+      },
+    ],
   );
+  assert.equal(calls.length, 1);
   assert.match(
-    calls[1][0],
-    /^UPDATE webhook_deliveries SET claimed_until = \$1 WHERE id = \$2 AND status = 'pending' AND next_attempt_at <= \$3 AND \(claimed_until IS NULL OR claimed_until < \$4\)$/,
+    calls[0][0],
+    /^UPDATE webhook_deliveries SET claimed_until = \$1 WHERE id IN \(SELECT id FROM webhook_deliveries WHERE status = 'pending' AND next_attempt_at <= \$2 AND \(claimed_until IS NULL OR claimed_until < \$3\) ORDER BY next_attempt_at, id LIMIT \$4 FOR UPDATE SKIP LOCKED\) AND status = 'pending' AND next_attempt_at <= \$5 AND \(claimed_until IS NULL OR claimed_until < \$6\) RETURNING /,
   );
-  assert.deepEqual(calls[1][1], ['U', 'msg_1', 'N', 'N']);
+  assert.deepEqual(calls[0][1], ['U', 'N', 'N', 20, 'N', 'N']);
 });

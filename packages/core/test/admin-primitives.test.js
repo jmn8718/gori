@@ -69,6 +69,8 @@ test('the action list covers every service method', () => {
     'oauth_provider.set',
     'provider.read',
     'quota.set',
+    'trigger.read',
+    'trigger.set',
     'usage.read',
     'webhook.delete',
     'webhook.read',
@@ -171,6 +173,7 @@ test('parseTime accepts ISO and relative forms and rejects others', () => {
     '2026-02-30',
     '2026-11-08T10:00',
     '7w',
+    '200000000d',
     '',
     5,
   ])

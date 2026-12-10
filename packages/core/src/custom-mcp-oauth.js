@@ -1,4 +1,4 @@
-import { McpServerError, parseMcpUrl } from './custom-mcp.js';
+import { McpServerError, parseMcpUrl, readCapped } from './custom-mcp.js';
 import { SERVER_VERSION, SUPPORTED_VERSIONS } from './mcp.js';
 
 // DCR OAuth for custom MCP servers (MCP authorization): find the authorization server from the MCP server's protected resource
@@ -28,7 +28,7 @@ async function getJson(url, fetcher) {
     return null;
   }
   try {
-    const body = await response.json();
+    const body = JSON.parse(await readCapped(response));
     return isObject(body) ? body : null;
   } catch {
     return null;
@@ -205,7 +205,7 @@ export async function registerClient(
   }
   let body;
   try {
-    body = await response.json();
+    body = JSON.parse(await readCapped(response));
   } catch {
     throw new McpServerError('invalid_response');
   }

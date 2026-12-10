@@ -574,7 +574,7 @@ test('quota: a provider 429 never carries Retry-After, even when the unit could 
     log: () => {},
   });
   assert.equal(response.status, 429);
-  assert.deepEqual(await response.json(), { error: 'provider_error' });
+  assert.deepEqual(await response.json(), { error: 'provider_rate_limited' });
   assert.equal(response.headers.get('retry-after'), null);
 });
 test('quota: POST /v1/tools/unknown/execute is a plain 404 unknown_tool, even for an exhausted workspace', async () => {
@@ -943,6 +943,23 @@ test('PATCH scopes on a connection whose integration has no permissions to choos
   assert.deepEqual(
     [pending.status, (await pending.json()).error],
     [409, 'connection_pending'],
+  );
+});
+
+test('PATCH /v1/connections/{id} refuses a label storage would refuse (a C1 control character) with 400, not a 500', async () => {
+  const { store } = await gmailWorld();
+  const [work] = store.connections.values();
+  const response = await handleRequest(
+    connectionRequest(work.id, {
+      method: 'PATCH',
+      body: { label: 'a\u0085b' },
+    }),
+    {},
+    { store },
+  );
+  assert.deepEqual(
+    [response.status, (await response.json()).error],
+    [400, 'invalid_input'],
   );
 });
 

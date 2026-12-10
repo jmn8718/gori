@@ -31,6 +31,7 @@
     "./postgres": "./src/postgres.js",
     "./node": "./src/node.js",
     "./crypto": "./src/crypto.js",
+    "./helpers": "./src/helpers.js",
     "./admin": "./src/admin.js",
     "./test/d1-double": "./test/d1-double.js"
   },
@@ -42,7 +43,7 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check src/index.js && node --check src/sqlite.js && node --check src/d1.js && node --check src/postgres.js && node --check src/migrations.js && node --check src/node.js && node --check src/crypto.js && node --check src/admin.js && node --check scripts/assemble-migrations.js",
+    "check": "node --check src/index.js && node --check src/sqlite.js && node --check src/d1.js && node --check src/postgres.js && node --check src/migrations.js && node --check src/node.js && node --check src/crypto.js && node --check src/helpers.js && node --check src/admin.js && node --check scripts/assemble-migrations.js",
     "assemble-migrations": "node scripts/assemble-migrations.js"
   },
   "peerDependencies": {

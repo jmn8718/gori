@@ -43,7 +43,7 @@ code, .mono { font-family: var(--font-mono, ui-monospace, monospace); }
 .toolbar-end { display: flex; justify-content: center; margin-top: var(--space-4); }
 .form-error { min-height: 1.25em; margin: var(--space-2) 0 0; color: var(--danger); font-size: var(--text-sm); }
 /* The accounts box keeps an empty error line for a failed Connect or Reconnect; it takes no space until it has text. */
-[data-section=connections] > .form-error:empty, [data-section=key-connections] .form-error:empty, .integration-heads > .form-error:empty { display: none; }
+[data-section=connections] > .form-error:empty, [data-section=key-connections] .form-error:empty, [data-section=triggers] .form-error:empty, .integration-heads > .form-error:empty { display: none; }
 /* The surrounding cards already space the box: the lead adds no margin of its own. */
 .accounts-title { display: flex; align-items: center; gap: var(--space-1); }
 .info-tip { position: relative; display: inline-flex; }

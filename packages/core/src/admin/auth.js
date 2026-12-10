@@ -13,6 +13,11 @@ function sameDigest(a, b) {
   return difference === 0;
 }
 
+// Whether two secrets are equal, compared as equal-length digests. The admin key and the operator key both use it.
+export async function sameSecret(given, expected) {
+  return sameDigest(...(await Promise.all([digest(given), digest(expected)])));
+}
+
 // Today: the bearer token equals GORI_ADMIN_KEY. Compared as equal-length digests in constant time.
 export async function resolveAdminPrincipal(request, env) {
   const key = env.GORI_ADMIN_KEY;
@@ -21,8 +26,7 @@ export async function resolveAdminPrincipal(request, env) {
     request.headers.get('authorization') ?? '',
   );
   if (!match) return null;
-  const [given, expected] = await Promise.all([digest(match[1]), digest(key)]);
-  if (!sameDigest(given, expected)) return null;
+  if (!(await sameSecret(match[1], key))) return null;
   return { kind: 'admin', actor: 'admin-key', role: 'owner' };
 }
 

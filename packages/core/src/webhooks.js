@@ -4,10 +4,13 @@
 export const WEBHOOK_EVENTS = Object.freeze([
   'connection.activated',
   'connection.expired',
+  'approval.requested',
   'approval.approved',
   'approval.failed',
   'approval.denied',
   'approval.expired',
+  'trigger.fired',
+  'trigger.disabled',
 ]);
 export const TEST_EVENT = 'webhook.test';
 // Minutes to wait after each failed attempt; after the 8th failed attempt the delivery is failed.
@@ -89,8 +92,21 @@ function privateIpv6(host) {
   );
 }
 
+// A name only a private network resolves: a single label, or one under a local-only suffix. `host` is lower case, no trailing dot.
+export const isLocalName = (host) =>
+  !host.includes('.') ||
+  /(^|\.)(localhost|local|internal|localdomain|home\.arpa)$/.test(host);
+
+// True when a webhook may not be sent to this URL's host. A trailing dot names the same host (localhost. is localhost).
+function refusedHost(url) {
+  const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+  const four = ipv4(host);
+  if (four) return privateIpv4(four);
+  return host.startsWith('[') ? privateIpv6(host) : isLocalName(host);
+}
+
 // Returns { url, events, enabled } or throws RangeError with a message that never repeats the value.
-// `url`: https, at most 2048 characters, no user info, and not localhost or a non-public IP literal (loopback, private, link-local, unspecified,
+// `url`: https, at most 2048 characters, no user info, and not a local name or a non-public IP literal (loopback, private, link-local, unspecified,
 // carrier-grade NAT, multicast, reserved, broadcast, or an IPv6 address carrying one of those IPv4 addresses).
 // shortcut: names are not resolved, so a public name pointing at a private address passes (DNS rebinding is a stated non-goal).
 export function parseWebhookInput(input, existing = null) {
@@ -117,17 +133,9 @@ export function parseWebhookInput(input, existing = null) {
     throw new RangeError('url must be an https URL');
   if (url.username || url.password)
     throw new RangeError('url must not contain user info');
-  // A trailing dot names the same host (localhost. is localhost).
-  const host = url.hostname.toLowerCase().replace(/\.+$/, '');
-  const four = ipv4(host);
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    (four && privateIpv4(four)) ||
-    (host.startsWith('[') && privateIpv6(host))
-  ) {
+  if (refusedHost(url)) {
     throw new RangeError(
-      'url must not point at localhost or a loopback, private, link-local or unspecified address',
+      'url must not point at a local name or a loopback, private, link-local or unspecified address',
     );
   }
   const events = input.events;
@@ -150,6 +158,17 @@ export function parseWebhookInput(input, existing = null) {
   };
 }
 
+// An event as `store.enqueueWebhookEvent` takes it.
+export const webhookEvent = (workspaceId, type, data) => ({
+  workspaceId,
+  type,
+  payload: {
+    type,
+    timestamp: new Date().toISOString(),
+    data: { workspace_id: workspaceId, ...data },
+  },
+});
+
 // Adds an event to the workspace's outbox. Never throws: the request that produced the event must not fail or slow because of webhooks,
 // so a failure is logged by error name only.
 export async function emitWebhook(
@@ -160,15 +179,9 @@ export async function emitWebhook(
   log = console.error,
 ) {
   try {
-    return await store.enqueueWebhookEvent({
-      workspaceId,
-      type,
-      payload: {
-        type,
-        timestamp: new Date().toISOString(),
-        data: { workspace_id: workspaceId, ...data },
-      },
-    });
+    return await store.enqueueWebhookEvent(
+      webhookEvent(workspaceId, type, data),
+    );
   } catch (error) {
     log(`webhook_enqueue_failed type=${type} error=${error?.name ?? 'Error'}`);
     return null;
@@ -208,7 +221,8 @@ export async function emitConnectionEvent(
   );
 }
 
-// approval.<status> once an approval has settled, with the facts GET /v1/approvals/{id} returns.
+// approval.<status> once an approval has settled, with the facts GET /v1/approvals/{id} returns. (approval.requested is sent when the
+// write is held, by app.js.)
 export async function emitApprovalEvent(
   store,
   workspaceId,
@@ -289,6 +303,9 @@ async function send({ store, row, fetcher, now }) {
       lastStatus: null,
       lastError: 'subscription_disabled',
     };
+  // A URL saved before local names were refused is never sent to.
+  if (refusedHost(new URL(subscription.url)))
+    return { status: 'failed', lastStatus: null, lastError: 'url_not_allowed' };
   const timestamp = Math.floor(now / 1000);
   const signature = await signWebhook(
     subscription.secret,

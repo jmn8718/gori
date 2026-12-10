@@ -34,7 +34,7 @@
   ],
   "scripts": {
     "test": "node --import ./test/setup.js --test test/*.test.js",
-    "check": "node --check src/index.js && node --check src/schema.js && node --check src/google.js && for dir in kakao_search dart gmail youtube instagram kakao naver; do node --check src/$dir/index.js || exit 1; done && for dir in dart gmail youtube instagram kakao naver; do node --check src/$dir/api.js || exit 1; done"
+    "check": "node --check src/index.js && node --check src/schema.js && node --check src/google.js && for dir in kakao_search dart gmail youtube instagram kakao naver; do node --check src/$dir/index.js || exit 1; done && for dir in dart gmail youtube instagram kakao naver; do node --check src/$dir/api.js || exit 1; done && node --check src/dart/trigger.js"
   },
   "peerDependencies": {
     "@gorihq/core": "^1.1.0"

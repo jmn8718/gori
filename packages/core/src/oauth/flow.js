@@ -6,7 +6,7 @@ import {
   mcpServerOf,
   recordedTarget,
 } from './targets.js';
-import { discoverTools } from '../custom-mcp.js';
+import { discoverTools, readCapped } from '../custom-mcp.js';
 import { atConnectionLimit } from '../limits.js';
 import { emitConnectionEvent } from '../webhooks.js';
 import {
@@ -22,6 +22,10 @@ export const STATE_TTL_MS = 10 * 60 * 1000;
 // Abandoned and failed connections are deleted at the next start (and by the daily background task) once this old, so an app can still poll them as expired or failed for a day.
 export const STALE_CONNECTION_MS = 24 * 60 * 60 * 1000;
 const REFRESH_MARGIN_MS = 60 * 1000;
+// A custom MCP server's token without expires_in has no expiry (null) and stays valid until the server refuses it.
+const stillValid = (tokens, now) =>
+  tokens.expiresAt === null ||
+  Date.parse(tokens.expiresAt) - REFRESH_MARGIN_MS > now;
 // Instagram's long-lived token lasts 60 days and can be refreshed once it is 24 hours old: refresh well before it ends.
 const INSTAGRAM_REFRESH_MARGIN_MS = 30 * 24 * 60 * 60 * 1000;
 const INSTAGRAM_GRAPH = 'https://graph.instagram.com';
@@ -102,8 +106,8 @@ export async function startAuthorization({
   if (
     label !== undefined &&
     (typeof label !== 'string' ||
-      label.trim().length > 100 ||
-      /[\u0000-\u001f\u007f]/.test(label.trim()))
+      [...label.trim()].length > 100 ||
+      /\p{Cc}/u.test(label.trim()))
   )
     throw new OAuthError(
       'invalid_input',
@@ -227,14 +231,31 @@ export async function startAuthorization({
     connectionId,
     ...recorded,
   });
+  return {
+    authorizeUrl: await authorizeUrlOf(target, {
+      redirect,
+      scopes: requested,
+      state,
+      verifier,
+    }),
+    connectionId,
+    expiresAt,
+  };
+}
+
+// The provider's authorization URL for one flow: connecting and an approval's sign-in (verify.js) build the same one. `extra` are
+// the flow's own parameters, set last. Keeps any query the authorization endpoint already has.
+export async function authorizeUrlOf(
+  target,
+  { redirect, scopes, state, verifier, extra },
+) {
   const url = new URL(target.authUrl);
-  // Keeps any query the authorization endpoint already has.
   for (const [key, value] of Object.entries({
     client_id: target.clientId,
     redirect_uri: redirect,
     response_type: 'code',
-    ...(requested.length
-      ? { scope: requested.join(target.scopeSeparator ?? ' ') }
+    ...(scopes.length
+      ? { scope: scopes.join(target.scopeSeparator ?? ' ') }
       : {}),
     state,
     ...(target.pkce === false
@@ -244,10 +265,15 @@ export async function startAuthorization({
           code_challenge_method: 'S256',
         }),
     ...target.authParams,
+    ...extra,
   }))
     url.searchParams.set(key, value);
-  return { authorizeUrl: url.href, connectionId, expiresAt };
+  return url.href;
 }
+
+// A provider's text cut to what a label may hold (100 characters, no control characters); '' when nothing is left.
+const labelFrom = (value) =>
+  [...(value ?? '').replace(/\p{Cc}/gu, '')].slice(0, 100).join('').trim();
 
 // Posts a form to a provider endpoint. Returns { status, body } and never throws: a transport failure is { status: 0 }.
 // Provider bodies are parsed for known fields only and are never logged, returned or put in an error.
@@ -262,9 +288,9 @@ async function postForm(url, values, fetcher, headers = {}) {
     });
     let body = null;
     try {
-      body = await response.json();
+      body = JSON.parse(await readCapped(response));
     } catch {
-      /* not JSON */
+      /* not JSON, or larger than the cap */
     }
     return {
       status: response.status,
@@ -481,7 +507,8 @@ async function settle({
     userId,
     provider,
     integration,
-    base: row.label || defaultLabel || account,
+    // The default is the provider's text for the account: cut to what a label may be, so a long one cannot fail the sign-in.
+    base: row.label || labelFrom(defaultLabel) || labelFrom(account),
   });
   return {
     saved: await store.activateConnection({
@@ -875,28 +902,26 @@ export function createTokenRefresher() {
     const rejected = instagram
       ? answered.body?.error?.code === 190
       : Boolean(answered) && styleOf(found.target).rejected(answered);
-    if (rejected) {
-      // Another caller may have refreshed (or the person reconnected) since this connection was read: its token is not the refused one.
-      const current = await store.getConnection(workspaceId, connection.id);
-      if (
-        current &&
-        current.status === 'active' &&
-        current.token_version !== connection.token_version
-      ) {
-        return Date.parse(current.tokens.expiresAt) - REFRESH_MARGIN_MS > now
-          ? { accessToken: current.tokens.accessToken }
-          : { error: 'provider_unavailable' };
-      }
-    }
     if (grantGone || rejected) {
-      if (
-        await store.markConnection(
-          workspaceId,
-          connection.id,
-          'needs_reauth',
-          grantGone ?? 'invalid_grant',
+      // Only while the connection still holds the refused token version: another caller may have refreshed (or the person reconnected) since.
+      const marked = await store.markConnection(
+        workspaceId,
+        connection.id,
+        'needs_reauth',
+        grantGone ?? 'invalid_grant',
+        connection.token_version,
+      );
+      if (!marked) {
+        const current = await store.getConnection(workspaceId, connection.id);
+        if (
+          current?.status === 'active' &&
+          current.token_version !== connection.token_version
         )
-      )
+          return stillValid(current.tokens, now)
+            ? { accessToken: current.tokens.accessToken }
+            : { error: 'provider_unavailable' };
+      }
+      if (marked)
         await emitConnectionEvent(
           store,
           workspaceId,
@@ -959,7 +984,7 @@ export function createTokenRefresher() {
     const current = await store.getConnection(workspaceId, connection.id);
     if (!current || current.status !== 'active')
       return { error: 'connection_expired' };
-    return Date.parse(current.tokens.expiresAt) - REFRESH_MARGIN_MS > now
+    return stillValid(current.tokens, now)
       ? { accessToken: current.tokens.accessToken }
       : { error: 'provider_unavailable' };
   }

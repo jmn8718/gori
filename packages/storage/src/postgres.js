@@ -15,6 +15,8 @@ export function createPostgresStore(pool, { keyRing, extend } = {}) {
       run: query,
       first: async (sql, values) => (await query(sql, values)).rows[0] ?? null,
       all: async (sql, values) => (await query(sql, values)).rows,
+      // Two instances claiming webhooks at once take different rows instead of waiting on, then losing, the same ones.
+      skipLocked: ' FOR UPDATE SKIP LOCKED',
       ping: async () => {
         await pool.query('SELECT 1');
       },

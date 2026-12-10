@@ -38,10 +38,9 @@ const schemaOf = (id) => tools.find((tool) => tool.id === id).outputSchema;
 
 test("parse accepts each tool's input and rejects extras and out-of-range values", () => {
   const parse = parseYoutubeInput;
-  assert.deepEqual(
-    parse('youtube.search_videos', { query: ' cats ', connection: 'work' }),
-    { input: { query: 'cats', max_results: 10 }, connection: 'work' },
-  );
+  assert.deepEqual(parse('youtube.search_videos', { query: ' cats ' }), {
+    input: { query: 'cats', max_results: 10 },
+  });
   assert.equal(
     parse('youtube.search_videos', { query: 'x', max_results: 26 }),
     null,
@@ -50,22 +49,18 @@ test("parse accepts each tool's input and rejects extras and out-of-range values
   assert.equal(parse('youtube.search_videos', { query: 'x', extra: 1 }), null);
   assert.deepEqual(parse('youtube.get_video', { ids: [VID] }), {
     input: { ids: [VID] },
-    connection: undefined,
   });
   for (const ids of [[], Array(51).fill(VID), ['short'], VID])
     assert.equal(parse('youtube.get_video', { ids }), null);
   assert.deepEqual(parse('youtube.list_my_videos', {}), {
     input: { max_results: 10 },
-    connection: undefined,
   });
   assert.equal(parse('youtube.list_my_videos', { max_results: 51 }), null);
   assert.deepEqual(parse('youtube.get_channel', { handle: '@gori' }), {
     input: { handle: '@gori' },
-    connection: undefined,
   });
   assert.deepEqual(parse('youtube.get_channel', { mine: true }), {
     input: { mine: true },
-    connection: undefined,
   });
   for (const input of [
     {},
@@ -77,12 +72,12 @@ test("parse accepts each tool's input and rejects extras and out-of-range values
     assert.equal(parse('youtube.get_channel', input), null);
   assert.deepEqual(
     parse('youtube.list_channel_videos', { channel_id: CHANNEL }),
-    { input: { channel_id: CHANNEL, max_results: 10 }, connection: undefined },
+    { input: { channel_id: CHANNEL, max_results: 10 } },
   );
   assert.equal(parse('youtube.list_channel_videos', {}), null);
   assert.deepEqual(
     parse('youtube.list_playlists', { mine: true, max_results: 50 }),
-    { input: { mine: true, max_results: 50 }, connection: undefined },
+    { input: { mine: true, max_results: 50 } },
   );
   assert.equal(
     parse('youtube.list_playlists', { channel_id: CHANNEL, mine: true }),
@@ -90,7 +85,7 @@ test("parse accepts each tool's input and rejects extras and out-of-range values
   );
   assert.deepEqual(
     parse('youtube.list_playlist_items', { playlist_id: 'PL123' }),
-    { input: { playlist_id: 'PL123', max_results: 10 }, connection: undefined },
+    { input: { playlist_id: 'PL123', max_results: 10 } },
   );
   assert.equal(
     parse('youtube.list_playlist_items', { playlist_id: 'a/b' }),
@@ -98,15 +93,12 @@ test("parse accepts each tool's input and rejects extras and out-of-range values
   );
   assert.deepEqual(parse('youtube.list_subscriptions', {}), {
     input: { max_results: 10 },
-    connection: undefined,
   });
   assert.deepEqual(parse('youtube.list_categories', {}), {
     input: { region_code: 'KR' },
-    connection: undefined,
   });
   assert.deepEqual(parse('youtube.list_categories', { region_code: 'us' }), {
     input: { region_code: 'US' },
-    connection: undefined,
   });
   assert.equal(parse('youtube.list_categories', { region_code: 'kor' }), null);
   assert.equal(parse('youtube.search_videos', null), null);
@@ -533,7 +525,7 @@ test('a handle in any script is accepted, and the schema agrees with the parser'
   for (const handle of ['@한국채널', '한국채널', '@café.tv', '@abc']) {
     assert.deepEqual(
       parseYoutubeInput('youtube.get_channel', { handle }),
-      { input: { handle }, connection: undefined },
+      { input: { handle } },
       handle,
     );
     assert.ok(pattern.test(handle), handle);

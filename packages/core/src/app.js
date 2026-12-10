@@ -29,7 +29,9 @@ import { startVerification } from './oauth/verify.js';
 import { renderApprovalPage, renderContinuePage } from './approval-page.js';
 import { tools } from './tools.js';
 import { limitsFor } from './plugins.js';
-import { emitApprovalEvent } from './webhooks.js';
+import { emitApprovalEvent, emitWebhook } from './webhooks.js';
+import { approvalMessage } from './email/messages.js';
+import { availableTriggers, prepareTrigger, triggerView } from './triggers.js';
 const json = (data, status = 200, headers) =>
   Response.json(data, { status, headers });
 const OAUTH_STATUS = {
@@ -453,7 +455,7 @@ async function updateConnection({
     return json({ error: 'invalid_input' }, 400);
   if (
     'label' in input &&
-    (!label || label.length > 100 || /[\u0000-\u001f\u007f]/.test(label))
+    (!label || [...label].length > 100 || /\p{Cc}/u.test(label))
   )
     return json({ error: 'invalid_input' }, 400);
   if (
@@ -537,7 +539,72 @@ function quotaHeaders(usage, error) {
   };
 }
 
+// The dashboard page where a signed-in member decides a held write (#77). The origin is the one the OAuth callback uses.
+const memberApprovalUrl = (env, workspaceId, approvalId) =>
+  `${new URL(redirectUri(env)).origin}${DASHBOARD_PATH}/#/workspaces/${encodeURIComponent(workspaceId)}?tab=approvals&approval=${encodeURIComponent(approvalId)}`;
+
+// Tells people that a write waits (#48): the approval.requested webhook event, and an email to every workspace member when members
+// approve. An owner's review link is a bearer link, so it is never emailed. Never throws, and the emails are sent after the response.
+async function announceApproval(
+  { store, env, mailer, waitUntil, log, workspaceId, userId },
+  { toolId, approver = 'owner' },
+  created,
+) {
+  await emitWebhook(
+    store,
+    workspaceId,
+    'approval.requested',
+    {
+      approval_id: created.id,
+      tool_id: toolId,
+      user_id: userId,
+      status: 'pending',
+      approver,
+      expires_at: created.expiresAt,
+    },
+    log,
+  );
+  if (approver !== 'members' || !mailer?.enabled) return;
+  const emails = (async () => {
+    // One email per batch of waiting writes: none while an older member approval is still pending, so an agent in a loop cannot
+    // fill every member's inbox. "Older" and not "other", so of two writes held at once the first still sends.
+    const pending = await store.listApprovals(workspaceId, {
+      status: 'pending',
+    });
+    const mine = pending.find((row) => row.id === created.id);
+    const nowIso = new Date().toISOString();
+    if (
+      pending.some(
+        (row) =>
+          row.id !== created.id &&
+          row.expiresAt > nowIso &&
+          (!mine ||
+            row.createdAt < mine.createdAt ||
+            (row.createdAt === mine.createdAt && row.id < mine.id)),
+      )
+    )
+      return;
+    const [workspace, members] = await Promise.all([
+      store.getWorkspace(workspaceId),
+      store.listMembers(workspaceId),
+    ]);
+    const message = approvalMessage({
+      url: memberApprovalUrl(env, workspaceId, created.id),
+      workspaceName: workspace.name,
+      toolId,
+    });
+    // One email each: members never see each other's address.
+    await Promise.all(
+      members.map((member) => mailer.send({ to: member.email, ...message })),
+    );
+  })().catch((error) =>
+    log(`approval_email_failed error=${error?.name ?? 'Error'}`),
+  );
+  waitUntil?.(emails);
+}
+
 // Everything a call acts through for one principal and end user, built from nothing but its arguments (an approved run rebuilds it later).
+// `mailer` and `waitUntil` (optional) are for the email that tells members a write waits.
 // Each part exists only for a workspace principal on a deployment with storage, so the operator key gets none of them.
 export async function workspaceDeps({
   principal,
@@ -546,6 +613,8 @@ export async function workspaceDeps({
   userId = '',
   fetcher,
   log,
+  mailer,
+  waitUntil,
 }) {
   // A monthly allowance applies to workspace keys only, and only when a limit is set (workspace value, else GORI_DEFAULT_MONTHLY_CALLS).
   const limited = principal.kind === 'workspace' && store;
@@ -627,16 +696,31 @@ export async function workspaceDeps({
         instanceDefault: instanceApprovalDefault(env),
         // Read only when a write runs, never on every request.
         policies: () => store.getToolPolicies(principal.workspaceId),
-        create: (args) =>
-          !redirectUri(env)
-            ? null
-            : store.createApproval({
+        create: async (args) => {
+          if (!redirectUri(env)) return null;
+          const created = await store.createApproval({
+            workspaceId: principal.workspaceId,
+            userId,
+            apiKeyId: principal.apiKeyId,
+            ttlMs: APPROVAL_TTL_MS,
+            ...args,
+          });
+          if (created)
+            await announceApproval(
+              {
+                store,
+                env,
+                mailer,
+                waitUntil,
+                log,
                 workspaceId: principal.workspaceId,
                 userId,
-                apiKeyId: principal.apiKeyId,
-                ttlMs: APPROVAL_TTL_MS,
-                ...args,
-              }),
+              },
+              args,
+              created,
+            );
+          return created;
+        },
         get: (approvalId) =>
           store.getApproval(principal.workspaceId, approvalId),
       }
@@ -660,6 +744,8 @@ export async function handleRequest(
     log = console.error,
     recordExecution,
     catalog,
+    mailer,
+    waitUntil,
   } = {},
 ) {
   const path = new URL(request.url).pathname;
@@ -703,12 +789,22 @@ export async function handleRequest(
     userError &&
     (path === '/mcp' ||
       path.startsWith('/v1/connections') ||
+      path.startsWith('/v1/triggers') ||
       path.startsWith('/v1/approvals/') ||
       /^\/v1\/tools\/[^/]+\/execute$/.test(path))
   )
     return json({ error: 'invalid_input' }, 400);
   const { quota, rateLimit, idempotency, audit, connections, approvals } =
-    await workspaceDeps({ principal, store, env, userId, fetcher, log });
+    await workspaceDeps({
+      principal,
+      store,
+      env,
+      userId,
+      fetcher,
+      log,
+      mailer,
+      waitUntil,
+    });
   if (
     (request.method === 'GET' && path === '/v1/connections') ||
     (request.method === 'POST' && path === '/v1/connections/start') ||
@@ -783,11 +879,91 @@ export async function handleRequest(
       throw error;
     }
   }
+  // Polling triggers (#13) for the end user in Gori-User-Id: list (with the triggers the key may use), create, read, enable or disable,
+  // and delete. A key reaches the triggers of the integrations whose tools its scope allows.
+  const triggerOne = path.match(/^\/v1\/triggers\/([^/]+)$/);
+  if (path === '/v1/triggers' || triggerOne) {
+    if (!store) return json({ error: 'not_found' }, 404);
+    if (principal.kind !== 'workspace')
+      return json({ error: 'forbidden' }, 403);
+    const { workspaceId } = principal;
+    const allowed = [...principal.integrations].filter((id) =>
+      tools.some(
+        (tool) => tool.provider === id && allowsTool(principal.scope, tool.id),
+      ),
+    );
+    const audit = (action, targetId, details) =>
+      store.recordAuditEvent({
+        workspaceId,
+        action,
+        targetId,
+        actor: 'api',
+        details: { ...details, user_id: userId },
+      });
+    if (!triggerOne) {
+      if (request.method === 'GET')
+        return json({
+          triggers: availableTriggers(allowed),
+          instances: (
+            await store.listTriggerInstances(workspaceId, { userId })
+          ).map(triggerView),
+        });
+      if (request.method !== 'POST') return json({ error: 'not_found' }, 404);
+      const body = await readJsonBody(request, 4096);
+      if (body.error) return json({ error: body.error }, body.status);
+      const prepared = await prepareTrigger({
+        store,
+        workspaceId,
+        userId,
+        body: body.input,
+        allowed,
+        fetcher,
+        log,
+      });
+      if (prepared.error) {
+        const { status, ...rest } = prepared;
+        return json(rest, status);
+      }
+      const made = await store.createTriggerInstance(prepared.instance);
+      await audit('trigger.create', made.id, { trigger_id: made.trigger_id });
+      return json(triggerView(made), 201);
+    }
+    const found = await store.getTriggerInstance(workspaceId, triggerOne[1]);
+    // Another end user's instance answers as a missing one.
+    if (!found || found.user_id !== userId)
+      return json({ error: 'trigger_instance_not_found' }, 404);
+    if (request.method === 'GET') return json(triggerView(found));
+    if (request.method === 'DELETE') {
+      await store.deleteTriggerInstance(workspaceId, found.id);
+      await audit('trigger.delete', found.id, { trigger_id: found.trigger_id });
+      return json({ id: found.id });
+    }
+    if (request.method !== 'PATCH') return json({ error: 'not_found' }, 404);
+    const body = await readJsonBody(request, 1024);
+    if (body.error) return json({ error: body.error }, body.status);
+    const { enabled, ...rest } = body.input ?? {};
+    if (typeof enabled !== 'boolean' || Object.keys(rest).length > 0)
+      return json({ error: 'invalid_input' }, 400);
+    if (
+      await store.setTriggerInstanceStatus(
+        workspaceId,
+        found.id,
+        enabled ? 'enabled' : 'disabled',
+        enabled ? null : 'disabled_by_user',
+      )
+    )
+      await audit(enabled ? 'trigger.enable' : 'trigger.disable', found.id, {
+        trigger_id: found.trigger_id,
+      });
+    return json(
+      triggerView(await store.getTriggerInstance(workspaceId, found.id)),
+    );
+  }
   // Where the account owner reviews a held write. The origin is the one the OAuth callback uses.
   // Members decide on the dashboard (#77): their link is the dashboard's page for the approval, which needs a signed-in member.
   const approvalUrl = ({ approvalId, token, approver }) =>
     approver === 'members'
-      ? `${new URL(redirectUri(env)).origin}${DASHBOARD_PATH}/#/workspaces/${encodeURIComponent(principal.workspaceId)}?tab=approvals&approval=${encodeURIComponent(approvalId)}`
+      ? memberApprovalUrl(env, principal.workspaceId, approvalId)
       : `${new URL(redirectUri(env)).origin}/v1/approvals/${approvalId}/review?t=${token}`;
   const withLink = (result) =>
     result.pending

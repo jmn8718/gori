@@ -235,20 +235,28 @@ for (const [name, open] of [
   test(`${name}: a sign-in code works once, expires with attempts and is replaced by a new one`, async () => {
     const { store, exec, cleanup } = open({ keyRing: await ring() });
     try {
-      const { code, expires_at } = await store.createSignInCode(' A@x.com ');
-      assert.match(code, /^\d{6}$/);
+      const { code, expires_at } =
+        await store.createSignInCodeIfNone(' A@x.com ');
+      assert.match(code, /^\d{8}$/);
       assert.ok(expires_at > new Date().toISOString());
       assert.deepEqual((await store.currentSignInCode('a@x.com')).code, code);
+      // No hash of the code is stored or used: a hash of 8 digits could be reversed by anyone who reads the table.
+      await exec("UPDATE sign_in_codes SET code_hash = 'unused'");
+      assert.equal(await store.verifySignInCode('a@x.com', '00000000'), false);
+      // A code sealed with a key that has left the ring is a wrong code, not a throw.
+      await exec("UPDATE sign_in_codes SET key_id = 'gone'");
+      assert.equal(await store.verifySignInCode('a@x.com', code), false);
+      await exec("UPDATE sign_in_codes SET key_id = 'k1'");
       assert.equal(await store.verifySignInCode('a@x.com', code), true);
       assert.equal(await store.verifySignInCode('a@x.com', code), false);
       assert.equal(await store.currentSignInCode('a@x.com'), null);
 
-      const second = await store.createSignInCode('a@x.com');
+      const second = await store.createSignInCodeIfNone('a@x.com');
       for (let n = 0; n < 5; n += 1)
         assert.equal(
           await store.verifySignInCode(
             'a@x.com',
-            second.code === '000000' ? '111111' : '000000',
+            second.code === '00000000' ? '11111111' : '00000000',
           ),
           false,
         );
@@ -258,18 +266,48 @@ for (const [name, open] of [
         'five wrong attempts lock the code',
       );
 
-      let a = await store.createSignInCode('a@x.com');
-      let b = a;
-      while (b.code === a.code) b = await store.createSignInCode('a@x.com');
-      assert.equal(
-        await store.verifySignInCode('a@x.com', a.code),
-        false,
-        'a newer code invalidates the previous one',
-      );
+      const b = await store.createSignInCodeIfNone('a@x.com');
+      assert.ok(b, 'a locked code is replaced');
       assert.equal((await store.currentSignInCode('a@x.com')).code, b.code);
       await exec('UPDATE sign_in_codes SET expires_at = ?', ago(1));
       assert.equal(await store.verifySignInCode('a@x.com', b.code), false);
       assert.equal(await store.currentSignInCode('a@x.com'), null);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  test(`${name}: createSignInCodeIfNone keeps a usable code and discardSignInCode removes only that code`, async () => {
+    const { store, exec, cleanup } = open({ keyRing: await ring() });
+    try {
+      const first = await store.createSignInCodeIfNone('a@x.com');
+      assert.match(first.code, /^\d{8}$/);
+      assert.equal(await store.createSignInCodeIfNone('a@x.com'), null);
+      assert.equal((await store.currentSignInCode('a@x.com')).code, first.code);
+
+      await exec('UPDATE sign_in_codes SET expires_at = ?', ago(1));
+      const second = await store.createSignInCodeIfNone('a@x.com');
+      assert.ok(second);
+      assert.equal(
+        (await store.currentSignInCode('a@x.com')).code,
+        second.code,
+      );
+
+      await store.discardSignInCode('a@x.com', first.code);
+      assert.equal(
+        (await store.currentSignInCode('a@x.com')).code,
+        second.code,
+      );
+      await store.discardSignInCode('a@x.com', second.code);
+      assert.equal(await store.currentSignInCode('a@x.com'), null);
+
+      // A code locked by wrong attempts is not usable either.
+      const locked = await store.createSignInCodeIfNone('a@x.com');
+      for (let n = 0; n < 5; n += 1)
+        await store.verifySignInCode('a@x.com', 'wrong');
+      assert.equal(await store.currentSignInCode('a@x.com'), null);
+      assert.ok(await store.createSignInCodeIfNone('a@x.com'));
+      assert.notEqual(locked, null);
     } finally {
       await cleanup();
     }
@@ -299,11 +337,11 @@ for (const [name, open] of [
   test(`${name}: a code locked by five wrong attempts is not shown`, async () => {
     const { store, cleanup } = open({ keyRing: await ring() });
     try {
-      const { code } = await store.createSignInCode('a@x.com');
+      const { code } = await store.createSignInCodeIfNone('a@x.com');
       for (let n = 0; n < 5; n += 1)
         await store.verifySignInCode(
           'a@x.com',
-          code === '000000' ? '111111' : '000000',
+          code === '00000000' ? '11111111' : '00000000',
         );
       assert.equal(await store.currentSignInCode('a@x.com'), null);
     } finally {
@@ -315,12 +353,12 @@ for (const [name, open] of [
     const { store, exec, query, cleanup } = open({ keyRing: await ring() });
     try {
       await store.noteSignInRequest('old@x.com', ago(2));
-      await store.createSignInCode('old@x.com');
+      await store.createSignInCodeIfNone('old@x.com');
       await exec('UPDATE sign_in_codes SET expires_at = ?', ago(1));
       const stale = await store.signIn('old@x.com');
       await exec('UPDATE user_sessions SET expires_at = ?', ago(1));
       await store.noteSignInRequest('new@x.com', new Date().toISOString());
-      await store.createSignInCode('new@x.com');
+      await store.createSignInCodeIfNone('new@x.com');
       const fresh = await store.signIn('new@x.com');
       assert.deepEqual(query('SELECT email FROM sign_in_requests'), [
         { email: 'new@x.com' },
@@ -388,7 +426,7 @@ for (const [name, open] of [
     const fx = open({ keyRing: await parseKeyRing(k0) });
     try {
       const w = await fx.store.createWorkspace('Acme');
-      const { code } = await fx.store.createSignInCode('a@x.com');
+      const { code } = await fx.store.createSignInCodeIfNone('a@x.com');
       const invite = await fx.store.createInvite(w.id, 'b@x.com', {
         invitedBy: 'admin-key',
       });
@@ -399,9 +437,9 @@ for (const [name, open] of [
       });
       assert.equal((await withK1.currentSignInCode('a@x.com')).code, code);
       assert.equal((await withK1.listInvites(w.id))[0].token, invite.token);
-      await withK1.createSignInCode('c@x.com');
+      await withK1.createSignInCodeIfNone('c@x.com');
       const only1 = await fx.reopen(await parseKeyRing(k1));
-      assert.equal((await only1.currentSignInCode('c@x.com')).code.length, 6);
+      assert.equal((await only1.currentSignInCode('c@x.com')).code.length, 8);
       const lost = await fx.reopen(
         await parseKeyRing(`k2:${generateKey()},${k1}`),
       );
@@ -552,7 +590,7 @@ for (const [name, open] of [
       const added = await admin.addMember(w.id, 'A@x.com');
       assert.equal(added.created, true);
       const invite = await admin.createInvite(w.id, 'b@x.com');
-      const { code } = await store.createSignInCode('b@x.com');
+      const { code } = await store.createSignInCodeIfNone('b@x.com');
       const user = (await store.signIn('b@x.com')).user;
       assert.deepEqual(await admin.acceptInvite(invite.token, user.id), {
         workspace_id: w.id,

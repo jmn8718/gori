@@ -2,8 +2,8 @@ import { OAuthError } from './errors.js';
 import { recordedTarget } from './targets.js';
 import { baseScopesOf } from './providers.js';
 import {
+  authorizeUrlOf,
   redirectUri,
-  base64url,
   random,
   sha256,
   hex,
@@ -80,25 +80,16 @@ export async function startVerification({
     approvalId,
     ...target.recorded,
   });
-  const url = new URL(target.authUrl);
-  for (const [key, value] of Object.entries({
-    client_id: target.clientId,
-    redirect_uri: redirect,
-    response_type: 'code',
-    ...(scopes.length
-      ? { scope: scopes.join(target.scopeSeparator ?? ' ') }
-      : {}),
-    state,
-    ...(target.pkce === false
-      ? {}
-      : {
-          code_challenge: base64url(await sha256(verifier)),
-          code_challenge_method: 'S256',
-        }),
-    ...target.authParams,
-    ...signin,
-  }))
-    url.searchParams.set(key, value);
   // The raw state goes back only so the caller can bind it to the approver's browser; it is never logged.
-  return { authorizeUrl: url.href, state, expiresAt };
+  return {
+    authorizeUrl: await authorizeUrlOf(target, {
+      redirect,
+      scopes,
+      state,
+      verifier,
+      extra: signin,
+    }),
+    state,
+    expiresAt,
+  };
 }

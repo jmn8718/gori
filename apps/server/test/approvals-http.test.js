@@ -200,12 +200,13 @@ test('the 61st poll in a minute is rate limited, and a key that reaches no conne
   const { store, ws, request, call } = await world('rate.sqlite');
   try {
     const { approval_id: id } = await (await request()).json();
-    // 60 polls fill the minute; spending them on the store directly keeps the test inside one minute.
+    // 60 polls fill the counter, spent on the store directly. A far-future minute never resets (the store resets only on a newer
+    // one), so the real poll is refused even when the clock passes a minute boundary during the test.
     for (let i = 0; i < 60; i += 1)
       await store.reserveRate(
         ws.id,
         'gori.get_approval',
-        new Date().toISOString().slice(0, 16),
+        '9999-12-31T23:59',
         60,
       );
     const last = await call(`/v1/approvals/${id}`);

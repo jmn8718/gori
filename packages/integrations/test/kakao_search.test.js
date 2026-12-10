@@ -94,17 +94,26 @@ test("search_address hides Kakao's errors behind stable codes", async () => {
     error: 'provider_error',
     providerAttempts: 1,
   });
-  assert.equal(
-    (
+  assert.deepEqual(
+    await executeTool(
+      ADDRESS,
+      { query: 'x' },
+      withKey,
+      scriptedFetcher(() => new Response('', { status: 429 })),
+    ),
+    { status: 429, error: 'provider_rate_limited', providerAttempts: 1 },
+  );
+  for (const body of ['<html>not json</html>', '[]', 'null', '"text"'])
+    assert.deepEqual(
       await executeTool(
         ADDRESS,
         { query: 'x' },
         withKey,
-        scriptedFetcher(() => new Response('', { status: 429 })),
-      )
-    ).status,
-    429,
-  );
+        scriptedFetcher(() => new Response(body, { status: 200 })),
+      ),
+      { status: 502, error: 'provider_error', providerAttempts: 1 },
+      body,
+    );
   assert.deepEqual(
     await executeTool(
       ADDRESS,

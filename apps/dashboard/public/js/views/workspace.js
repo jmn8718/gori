@@ -2,6 +2,7 @@ import { h } from '../dom.js';
 import { buildHash } from '../router.js';
 import { renderKeys } from './workspace-keys.js';
 import { renderWebhook } from './workspace-webhook.js';
+import { renderTriggers } from './workspace-triggers.js';
 import { renderQuota } from './workspace-quota.js';
 import { renderRateLimits } from './workspace-rate.js';
 import { renderWorkspaceIntegrations } from './workspace-integrations.js';
@@ -58,6 +59,7 @@ export async function renderWorkspace(ctx, route) {
     integrations: () => renderWorkspaceIntegrations(ctx, workspace, route),
     keys: () => renderKeys(ctx, workspace),
     webhook: () => renderWebhook(ctx, workspace),
+    triggers: () => renderTriggers(ctx, workspace),
     members: () => renderMembers(ctx, workspace),
     activity: () => renderActivity(ctx, route, workspace),
     // Member mode only: admin tabs stay as they are.

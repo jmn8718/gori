@@ -51,7 +51,8 @@ export function createHandler(
   };
   const mailer = createMailer(env, { ...(fetcher ? { fetcher } : {}), log });
   // `context` is the platform's execution context when it has one (the Worker's ctx): background work, such as a
-  // sign-in email, is handed to its waitUntil. Without one (Node) it just runs on after the response.
+  // sign-in email, is handed to its waitUntil. Without one (Node) it just runs on after the response. `context.clientAddress` is the
+  // caller's address as the adapter knows it (never from a client-set header, unless the operator trusts its proxy: GORI_TRUST_PROXY): the sign-in limit counts by it.
   return async (request, context) => {
     // The dashboard's public settings, read before sign-in; nothing secret is in them.
     const path = new URL(request.url).pathname;
@@ -105,6 +106,7 @@ export function createHandler(
         createAudit,
         log,
         waitUntil,
+        clientAddress: context?.clientAddress,
       })) ||
       (await handleAdmin(request, env, {
         service,
@@ -113,7 +115,7 @@ export function createHandler(
         waitUntil,
         log,
       })) ||
-      handleRequest(request, env, toolOptions)
+      handleRequest(request, env, { ...toolOptions, mailer, waitUntil })
     );
   };
 }
